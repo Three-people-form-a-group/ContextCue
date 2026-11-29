@@ -5,6 +5,7 @@ import { TopBar } from '../components/TopBar';
 import { getAppServices } from '../app/AppServiceRegistry';
 import { notificationManager } from '@kit.NotificationKit';
 import { common } from '@kit.AbilityKit';
+import { ensureNotificationEnabled } from '../common/NotificationPermission';
 import { reminderAgentManager } from '@kit.BackgroundTasksKit';
 import { NotifyPref } from '../common/NotifyPref';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -266,19 +267,11 @@ export struct SettingsPage {
       return;
     }
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
-    try {
-      await notificationManager.requestEnableNotification(context);
-    } catch (_) {
-    }
+    const enabled: boolean = await ensureNotificationEnabled(context);
     this.notificationEnabled = notificationManager.isNotificationEnabledSync();
-    if (this.notificationEnabled) {
+    if (enabled) {
       this.getUIContext().getPromptAction().showToast({ message: '已开启通知' });
       return;
-    }
-    // 系统弹窗没能开启时，直接带用户到本应用的通知设置页
-    try {
-      await notificationManager.openNotificationSettings(context);
-    } catch (_) {
     }
     this.getUIContext().getPromptAction().showToast({ message: '请在系统设置中允许 ContextCue 的通知' });
   }

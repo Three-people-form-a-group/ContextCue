@@ -11,6 +11,9 @@ import { NotifyPref } from '../common/NotifyPref';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { LOCAL_AI_CONFIG_FILENAME } from '../ai/provider/LocalAIConfigReader';
 import { AiConfigSheet } from '../components/AiConfigSheet';
+import { PredictionChecklistSheet } from '../components/PredictionChecklistSheet';
+import { PredictionService } from '../prediction/PredictionService';
+import { Scene } from '../model/Scene';
 import { ReminderStatus, TriggerType } from '../model/ReminderEnums';
 import { CreateReminderInput } from '../model/CreateReminderInput';
 import { LocationSceneService, SceneLocationState } from '../location/scene/LocationSceneService';
@@ -124,17 +127,38 @@ export struct SettingsPage {
   @State sceneCount: number = 0;
   /** 同时激活的地点/时间+地点提醒数量，用于围栏上限提示 */
   @State activeLocationCount: number = 0;
+  /** AI 预测（实验）：总开关状态与准备清单弹层 */
+  @State predictionOn: boolean = false;
+  @State showChecklist: boolean = false;
+  @State scenes: Scene[] = [];
 
   aboutToAppear(): void {
     this.notificationEnabled = notificationManager.isNotificationEnabledSync();
     this.notifyOn = NotifyPref.enabled();
     this.aiConfigured = this.aiConfigExists();
+    this.predictionOn = this.prediction()?.enabled() ?? false;
     this.refreshLocation();
   }
 
   private sceneService(): LocationSceneService | undefined {
     try {
       return getAppServices().sceneService;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  private predictionAvailable(): boolean {
+    try {
+      return getAppServices().predictionService !== undefined;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private prediction(): PredictionService | undefined {
+    try {
+      return getAppServices().predictionService;
     } catch (_) {
       return undefined;
     }
@@ -148,7 +172,9 @@ export struct SettingsPage {
     }
     try {
       this.locationState = await service.state();
-      this.sceneCount = (await service.list()).length;
+      const scenes = await service.list();
+      this.sceneCount = scenes.length;
+      this.scenes = scenes;
       const all = await getAppServices().reminderService.findAll();
       if (all.success && all.data !== undefined) {
         let active: number = 0;
@@ -276,6 +302,25 @@ export struct SettingsPage {
     this.getUIContext().getPromptAction().showToast({ message: '请在系统设置中允许 ContextCue 的通知' });
   }
 
+  /** AI 预测总开关：关闭时预测模块零计算零日志（确认稿 §8） */
+  private async togglePrediction(on: boolean): Promise<void> {
+    const service = this.prediction();
+    if (service === undefined) {
+      this.predictionOn = false;
+      return;
+    }
+    await service.setEnabled(on);
+    this.predictionOn = on;
+    this.getUIContext().getPromptAction().showToast({
+      message: on ? '已开启提醒建议（实验）' : '已关闭提醒建议'
+    });
+  }
+
+  private async clearPredictionData(): Promise<void> {
+    await this.prediction()?.clearAllData();
+    this.getUIContext().getPromptAction().showToast({ message: '已清空全部建议数据' });
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
     Column() {
@@ -322,6 +367,15 @@ export struct SettingsPage {
           onClose: () => {
             this.showAiConfig = false;
             this.aiConfigured = this.aiConfigExists();
+          }
+        })
+      }
+
+      if (this.showChecklist) {
+        PredictionChecklistSheet({
+          scenes: this.scenes,
+          onClose: () => {
+            this.showChecklist = false;
           }
         })
       }
@@ -638,6 +692,83 @@ export struct SettingsPage {
         .onClick(() => {
           this.showAiConfig = true;
         })
+
+        if (this.predictionAvailable()) {
+          this.Rule()
+          Row({ space: StyleConstants.SPACE_MD }) {
+            Column({ space: 2 }) {
+              Text('提醒建议（实验）')
+                .fontSize(StyleConstants.FONT_BODY)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+              Text(this.predictionOn
+                ? '保存地点提醒后，可能建议你顺便准备些什么；每天最多 3 条，可拒绝'
+                : '默认关闭：开启后应用可能在保存地点提醒时给出准备建议')
+                .fontSize(StyleConstants.FONT_SECTION_INDEX)
+                .fontColor(Theme.sub(this.uiMode))
+                .maxLines(2)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Toggle({ type: ToggleType.Switch, isOn: this.predictionOn })
+              .selectedColor(Theme.accent(this.uiMode))
+              .onChange((isOn: boolean) => {
+                this.togglePrediction(isOn);
+              })
+          }
+          .width('100%')
+          .padding({
+            top: StyleConstants.SPACE_MD,
+            bottom: StyleConstants.SPACE_MD
+          })
+          .alignItems(VerticalAlign.Center)
+
+          if (this.predictionOn) {
+            this.Rule()
+            Row({ space: StyleConstants.SPACE_MD }) {
+              Column({ space: 2 }) {
+                Text('准备清单')
+                  .fontSize(StyleConstants.FONT_BODY)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_primary'))
+                Text(this.sceneCount === 0
+                  ? '保存地点后，可为每个地点维护"去这儿常带什么"'
+                  : `${this.sceneCount} 个地点可维护"去这儿常带什么"清单`)
+                  .fontSize(StyleConstants.FONT_SECTION_INDEX)
+                  .fontColor(Theme.sub(this.uiMode))
+                  .maxLines(2)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Text('去维护 ›')
+                .fontSize(StyleConstants.FONT_BODY)
+                .fontWeight(900)
+                .fontColor(Theme.accent(this.uiMode))
+                .maxLines(1)
+            }
+            .width('100%')
+            .padding({
+              top: StyleConstants.SPACE_MD,
+              bottom: StyleConstants.SPACE_MD
+            })
+            .alignItems(VerticalAlign.Center)
+            .onClick(() => {
+              this.showChecklist = true;
+            })
+
+            this.Rule()
+            Text('清空全部建议数据 ›')
+              .fontSize(StyleConstants.FONT_SECTION_INDEX)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(Theme.alert(this.uiMode))
+              .height(StyleConstants.TOUCH_TARGET_MIN)
+              .onClick(() => {
+                this.clearPredictionData();
+              })
+          }
+        }
       }
       .width('100%')
       .padding({ left: 60 })

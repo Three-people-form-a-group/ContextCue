@@ -36,8 +36,13 @@ export class PredictionPref {
     }
   }
 
-  static async save(context: Context, value: boolean): Promise<void> {
+  /** 只更新内存镜像（无 Ability 上下文时使用；持久化随下次 save 落盘）。 */
+  static setCurrent(value: boolean): void {
     PredictionPref.current = value;
+  }
+
+  static async save(context: Context, value: boolean): Promise<void> {
+    PredictionPref.setCurrent(value);
     try {
       const store: preferences.Preferences = await preferences.getPreferences(context, PredictionPref.STORE_NAME);
       await store.put(PredictionPref.KEY, value);

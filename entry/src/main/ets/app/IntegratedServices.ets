@@ -26,6 +26,7 @@ import { TimeTriggerPort } from '../reminder/contract/TimeTriggerPort';
 import { LocationTriggerPort } from '../reminder/contract/LocationTriggerPort';
 import { AppServices, AppRuntimeMode, createAppServices } from './AppServices';
 import { getAppServices } from './AppServiceRegistry';
+import { PredictionService } from '../prediction/PredictionService';
 
 /**
  * 正式组装（INTEGRATED）：罗鸿程的系统时间/通知端口、提醒与课表的文件持久化仓储、
@@ -92,6 +93,17 @@ export function createIntegratedServices(config: AIProviderConfig | undefined,
 
   // 用数组持有组合根创建出来的端口实例，供启动对账使用
   const timePorts: ReminderAgentTimePort[] = [];
+  // AI 预测（P2）：开关默认关，关闭时全部方法 no-op；信号源走公共 findAll
+  const predictionService = new PredictionService({
+    baseDir: context.filesDir,
+    remindersProvider: async (): Promise<Reminder[]> => {
+      const all = await getAppServices().reminderService.findAll();
+      return all.success && all.data !== undefined ? all.data : [];
+    },
+    newId: newId,
+    now: now,
+    context: context
+  });
   const services = createAppServices({
     mode: AppRuntimeMode.INTEGRATED,
     // 沙箱文件仓储：主进程与围栏扩展共用同一路径，进程重启后提醒仍在
@@ -116,6 +128,7 @@ export function createIntegratedServices(config: AIProviderConfig | undefined,
     notificationPort: createSystemNotificationPort(),
     sceneResolver: catalog,
     sceneService: sceneService,
+    predictionService: predictionService,
     aiProvider: aiProvider,
     now: now,
     newId: newId

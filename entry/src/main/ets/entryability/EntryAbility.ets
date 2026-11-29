@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { initializeAppServices } from '../app/AppBootstrap';
 import { reconcileOnAppForeground } from '../app/IntegratedServices';
+import { getAppServices } from '../app/AppServiceRegistry';
 import { readLocalAIProviderConfig } from '../ai/provider/LocalAIConfigReader';
 
 const DOMAIN = 0x0000;
@@ -69,6 +70,9 @@ export default class EntryAbility extends UIAbility {
     // 回前台对账：用户可能刚在系统设置里打开通知授权，或围栏/排期状态有变化；
     // 投递分离后注册失败的提醒也在这里补排（INTEGRATED 模式，开发模式为空操作）
     reconcileOnAppForeground();
+    // AI 预测事件时机③（确认稿 §5①）：打开应用 → 过期建议清理（开关关闭时 no-op）
+    const services = getAppServices();
+    services.predictionService?.onAppOpen();
   }
 
   onBackground(): void {

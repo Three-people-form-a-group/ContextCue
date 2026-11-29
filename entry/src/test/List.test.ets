@@ -24,6 +24,9 @@ import zhipuAIProviderTest from './ZhipuAIProvider.test';
 import predictionSuggestionStoreTest from './prediction/PredictionSuggestionStore.test';
 import predictionChecklistTest from './prediction/PredictionChecklist.test';
 import predictionPrefTest from './prediction/PredictionPref.test';
+import predictionEngineTest from './prediction/PredictionEngine.test';
+import predictionServiceTest from './prediction/PredictionService.test';
+import predictionMetricsTest from './prediction/PredictionMetrics.test';
 
 export default function testsuite() {
   localUnitTest();
@@ -52,4 +55,7 @@ export default function testsuite() {
   predictionSuggestionStoreTest();
   predictionChecklistTest();
   predictionPrefTest();
+  predictionEngineTest();
+  predictionServiceTest();
+  predictionMetricsTest();
 }

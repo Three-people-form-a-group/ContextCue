@@ -13,6 +13,7 @@ import { TriggerConditionEvent } from '../reminder/contract/TriggerConditionEven
 import { TriggerEventSink } from '../reminder/contract/TriggerEventSink';
 import { TimetableService } from '../timetable/TimetableService';
 import { TimetableRepository } from '../timetable/repository/TimetableRepository';
+import { PredictionService } from '../prediction/PredictionService';
 
 export enum AppRuntimeMode {
   DEVELOPMENT = 'DEVELOPMENT',
@@ -27,6 +28,8 @@ export interface AppServices {
   readonly timetableService: TimetableService;
   /** 场景列表与定位授权；开发组合没有真实定位能力，因此缺省。 */
   readonly sceneService?: LocationSceneService;
+  /** AI 预测（P2）：正式组合提供；开关默认关，关闭时全部方法为 no-op。 */
+  readonly predictionService?: PredictionService;
   readonly mode: AppRuntimeMode;
 }
 
@@ -40,6 +43,7 @@ export interface AppServiceDependencies {
   notificationPort: ReminderNotificationPort;
   sceneResolver: SceneResolver;
   sceneService?: LocationSceneService;
+  predictionService?: PredictionService;
   aiProvider: AIModelProvider;
   now: () => number;
   newId: () => string;
@@ -74,6 +78,7 @@ export function createAppServices(dependencies: AppServiceDependencies): AppServ
     aiService: aiService,
     timetableService: timetableService,
     sceneService: dependencies.sceneService,
+    predictionService: dependencies.predictionService,
     mode: dependencies.mode
   };
 }

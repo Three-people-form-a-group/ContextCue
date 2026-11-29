@@ -8,6 +8,7 @@ import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
 import { RouterConstants, ReminderEditNavParam } from '../common/RouterConstants';
 import { getAppServices } from '../app/AppServiceRegistry';
+import { reconcileOnAppForeground } from '../app/IntegratedServices';
 import { RefreshSignal } from '../common/RefreshSignal';
 import { Reminder } from '../model/Reminder';
 import { CreateReminderInput } from '../model/CreateReminderInput';
@@ -44,6 +45,8 @@ export struct ReminderEditPage {
   @State saveErrorCode: string = '';
   /** 已保存但投递未生效时的非阻断提示 */
   @State saveWarning: string = '';
+  /** warning 的错误码，用于决定是否显示“去开定位权限” */
+  @State saveWarningCodes: string[] = [];
   /** 带 warning 保存后停留在本页，按钮改为“返回”，避免重复创建 */
   @State saved: boolean = false;
   /** 触发方式选择：时间 / 地点 / 时间+地点 */
@@ -506,6 +509,7 @@ export struct ReminderEditPage {
     const content: string = this.titleInput.trim();
     this.saveErrorCode = '';
     this.saveWarning = '';
+    this.saveWarningCodes = [];
     this.saved = false;
     if (content === '') {
       this.saveError = '请填写提醒内容';
@@ -551,22 +555,19 @@ export struct ReminderEditPage {
   }
 
   /**
-   * 时间类提醒保存前确认系统通知授权：弹窗且允许 → 继续保存；
-   * 拒绝过 / 勾了不再询问 → 打开应用通知设置，保留输入，回来后再点保存。
+   * 时间类提醒保存前尝试系统通知授权：弹窗且允许就直接保存；
+   * 拒绝/不再询问就跳应用通知设置，**保存照常执行**，由投递 warning 和回前台对账兜底。
    */
-  private async ensureNotificationBeforeSave(): Promise<boolean> {
+  private async ensureNotificationBeforeSave(): Promise<void> {
     if (notificationManager.isNotificationEnabledSync()) {
-      return true;
+      return;
     }
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     const enabled: boolean = await ensureNotificationEnabled(context);
     if (enabled) {
-      return true;
+      return;
     }
-    this.saveError = '需要允许 ContextCue 的通知；开启后回来再点一次保存';
-    this.saveErrorCode = '';
-    this.getUIContext().getPromptAction().showToast({ message: '已打开系统通知设置，开启后回来再保存' });
-    return false;
+    this.getUIContext().getPromptAction().showToast({ message: '已打开系统通知设置，开启后回来自动生效' });
   }
 
   private warningText(warnings: OperationError[] | undefined): string {
@@ -583,13 +584,30 @@ export struct ReminderEditPage {
     return text;
   }
 
+  private hasLocationWarning(): boolean {
+    for (let i = 0; i < this.saveWarningCodes.length; i++) {
+      const code: string = this.saveWarningCodes[i];
+      if (code === 'LOCATION_PERMISSION_DENIED' || code === 'LOCATION_SWITCH_OFF') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private locationWarningIsSwitchOff(): boolean {
+    for (let i = 0; i < this.saveWarningCodes.length; i++) {
+      if (this.saveWarningCodes[i] === 'LOCATION_SWITCH_OFF') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** 新建 / 更新统一走 ReminderService；id、状态与时间戳由服务生成或保留 */
   private async submit(input: CreateReminderInput): Promise<void> {
     if (this.typeSel !== TriggerType.LOCATION && NotifyPref.enabled()) {
-      const ready: boolean = await this.ensureNotificationBeforeSave();
-      if (!ready) {
-        return;
-      }
+      // 只尝试授权，不阻断保存：创建与投递分离，注册失败由 warning + 回前台对账兜底
+      await this.ensureNotificationBeforeSave();
     }
     const services = getAppServices();
     const result = this.originalId === ''
@@ -622,7 +640,14 @@ export struct ReminderEditPage {
     RefreshSignal.bump();
     const warning: string = this.warningText(result.warnings);
     if (warning !== '') {
+      const codes: string[] = [];
+      if (result.warnings !== undefined) {
+        for (let i = 0; i < result.warnings.length; i++) {
+          codes.push(result.warnings[i].code);
+        }
+      }
       this.saveWarning = warning;
+      this.saveWarningCodes = codes;
       this.saved = true;
       this.saveError = '';
       this.saveErrorCode = '';
@@ -648,12 +673,28 @@ export struct ReminderEditPage {
     }
     const state: SceneLocationState = await service.state();
     if (state === SceneLocationState.READY) {
-      this.saveError = '已允许定位，可以重新保存';
-      this.saveErrorCode = '';
+      if (this.saved) {
+        // 提醒已入库；权限恢复后立刻触发对账，把围栏补注册上
+        reconcileOnAppForeground();
+        this.getUIContext().getPromptAction().showToast({ message: '已允许定位，正在自动恢复' });
+      } else {
+        this.saveError = '已允许定位，可以重新保存';
+        this.saveErrorCode = '';
+      }
     } else if (state === SceneLocationState.LOCATION_OFF) {
-      this.saveError = '系统定位开关没有打开，请打开后再保存';
+      const message: string = '系统定位开关没有打开，请打开后再保存';
+      if (this.saved) {
+        this.getUIContext().getPromptAction().showToast({ message: message });
+      } else {
+        this.saveError = message;
+      }
     } else {
-      this.saveError = '还没有允许位置信息，请到系统设置里允许后再保存';
+      const message: string = '还没有允许位置信息，请到系统设置里允许后再保存';
+      if (this.saved) {
+        this.getUIContext().getPromptAction().showToast({ message: message });
+      } else {
+        this.saveError = message;
+      }
     }
   }
 
@@ -1601,6 +1642,18 @@ export struct ReminderEditPage {
           .padding({ left: 8, right: 8, top: 8, bottom: 8 })
           .backgroundColor(Theme.subtleBg(this.uiMode))
           .border({ width: { left: 3 }, color: Theme.alert(this.uiMode) })
+      }
+      if (this.saved && this.hasLocationWarning()) {
+        // 地点 warning 的闭环入口：授权/开关恢复后立刻对账补注册围栏
+        Text(this.locationWarningIsSwitchOff() ? '检查定位开关 ›' : '去开定位权限 ›')
+          .fontSize(StyleConstants.FONT_SECTION_INDEX)
+          .fontWeight(900)
+          .fontColor(Theme.accent(this.uiMode))
+          .height(StyleConstants.TOUCH_TARGET_MIN)
+          .width('100%')
+          .onClick(() => {
+            this.askLocationForSave();
+          })
       }
       if (this.saveError !== '') {
         Text(this.saveError)

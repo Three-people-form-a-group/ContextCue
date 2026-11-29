@@ -1,4 +1,7 @@
 import { reminderAgentManager } from '@kit.BackgroundTasksKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { notificationManager } from '@kit.NotificationKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Reminder } from '../../model/Reminder';
 import { ReminderStatus, TriggerType } from '../../model/ReminderEnums';
 import { NotifyPref } from '../../common/NotifyPref';
@@ -74,8 +77,17 @@ export class ReminderAgentTimePort implements TimeTriggerPort {
       snoozeTimes: 2,
       timeInterval: 600
     };
-    const id: number = await reminderAgentManager.publishReminder(request);
-    this.systemIds.set(reminder.id, id);
+    try {
+      const id: number = await reminderAgentManager.publishReminder(request);
+      this.systemIds.set(reminder.id, id);
+    } catch (error) {
+      // 留证：记录系统错误码与当前通知授权状态，便于区分“应用未授权”和“系统状态库拒绝”
+      const err = error as BusinessError;
+      hilog.error(0x0000, 'ContextCue',
+        'publish failed: code=%{public}d, isNotificationEnabled=%{public}d',
+        err.code, notificationManager.isNotificationEnabledSync() ? 1 : 0);
+      throw error as Error;
+    }
   }
 
   async cancel(reminderId: string): Promise<void> {

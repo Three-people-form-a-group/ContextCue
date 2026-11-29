@@ -1,4 +1,8 @@
 import { promptAction } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { notificationManager } from '@kit.NotificationKit';
+import { ensureNotificationEnabled } from '../common/NotificationPermission';
+import { NotifyPref } from '../common/NotifyPref';
 import { StyleConstants } from '../common/StyleConstants';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
@@ -7,8 +11,8 @@ import { getAppServices } from '../app/AppServiceRegistry';
 import { RefreshSignal } from '../common/RefreshSignal';
 import { Reminder } from '../model/Reminder';
 import { CreateReminderInput } from '../model/CreateReminderInput';
+import { OperationError } from '../model/OperationResult';
 import { Scene } from '../model/Scene';
-import { ReminderStatus } from '../model/ReminderEnums';
 import { LocationSceneService, SceneLocationState, SceneUpdateResult } from '../location/scene/LocationSceneService';
 import { SCENE_MAX_RADIUS_METERS, SCENE_MIN_RADIUS_METERS } from '../location/scene/SceneCatalog';
 import { DraftStore, ReminderDraft } from '../common/DraftStore';
@@ -38,6 +42,10 @@ export struct ReminderEditPage {
   @State saveError: string = '';
   /** 保存失败的错误码：决定是否给出“允许定位”这类动作 */
   @State saveErrorCode: string = '';
+  /** 已保存但投递未生效时的非阻断提示 */
+  @State saveWarning: string = '';
+  /** 带 warning 保存后停留在本页，按钮改为“返回”，避免重复创建 */
+  @State saved: boolean = false;
   /** 触发方式选择：时间 / 地点 / 时间+地点 */
   @State typeSel: TriggerType = TriggerType.TIME;
   /** 地点名称（显示用；保存以 selectedSceneId 为准） */
@@ -497,6 +505,8 @@ export struct ReminderEditPage {
   private save(): void {
     const content: string = this.titleInput.trim();
     this.saveErrorCode = '';
+    this.saveWarning = '';
+    this.saved = false;
     if (content === '') {
       this.saveError = '请填写提醒内容';
       return;
@@ -540,8 +550,47 @@ export struct ReminderEditPage {
     });
   }
 
+  /**
+   * 时间类提醒保存前确认系统通知授权：弹窗且允许 → 继续保存；
+   * 拒绝过 / 勾了不再询问 → 打开应用通知设置，保留输入，回来后再点保存。
+   */
+  private async ensureNotificationBeforeSave(): Promise<boolean> {
+    if (notificationManager.isNotificationEnabledSync()) {
+      return true;
+    }
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const enabled: boolean = await ensureNotificationEnabled(context);
+    if (enabled) {
+      return true;
+    }
+    this.saveError = '需要允许 ContextCue 的通知；开启后回来再点一次保存';
+    this.saveErrorCode = '';
+    this.getUIContext().getPromptAction().showToast({ message: '已打开系统通知设置，开启后回来再保存' });
+    return false;
+  }
+
+  private warningText(warnings: OperationError[] | undefined): string {
+    if (warnings === undefined) {
+      return '';
+    }
+    let text: string = '';
+    for (let i = 0; i < warnings.length && i < 2; i++) {
+      if (text !== '') {
+        text += '；';
+      }
+      text += warnings[i].message;
+    }
+    return text;
+  }
+
   /** 新建 / 更新统一走 ReminderService；id、状态与时间戳由服务生成或保留 */
   private async submit(input: CreateReminderInput): Promise<void> {
+    if (this.typeSel !== TriggerType.LOCATION && NotifyPref.enabled()) {
+      const ready: boolean = await this.ensureNotificationBeforeSave();
+      if (!ready) {
+        return;
+      }
+    }
     const services = getAppServices();
     const result = this.originalId === ''
       ? await services.reminderService.create(input)
@@ -559,19 +608,31 @@ export struct ReminderEditPage {
         this.saveError = '系统定位开关没有打开，请打开后再保存';
       } else if (result.error.code === 'LOCATION_WGS84_FENCE_UNSUPPORTED') {
         this.saveError = '这台设备不支持地点提醒，可以先改用时间提醒';
-      } else if (result.error.code === 'TRIGGER_REGISTRATION_ERROR') {
-        this.saveError = this.typeSel === TriggerType.BOTH
-          ? '没能设置提醒，请检查通知和位置权限后再保存'
-          : this.typeSel === TriggerType.TIME
-            ? '没能设置系统提醒，请先允许 ContextCue 的通知'
-            : '没能设置地点提醒，请先允许 ContextCue 的位置权限';
       } else {
         this.saveError = result.error.message;
       }
       return;
     }
+    // 带 warning 时页面会停留；后续编辑按同一条提醒更新，避免重复创建
+    if (result.data !== undefined) {
+      this.originalId = result.data.id;
+      this.originalSource = result.data.source;
+    }
     DraftStore.clear(getContext(this), this.draftKey());
     RefreshSignal.bump();
+    const warning: string = this.warningText(result.warnings);
+    if (warning !== '') {
+      this.saveWarning = warning;
+      this.saved = true;
+      this.saveError = '';
+      this.saveErrorCode = '';
+      this.pageOverline = '已保存';
+      // 返回时不再提示“未保存”
+      this.initialTitle = this.titleInput;
+      this.initialTimeMs = this.selectedTimeMs;
+      this.getUIContext().getPromptAction().showToast({ message: warning, duration: 4000 });
+      return;
+    }
     this.pathStack.pop();
   }
 
@@ -1141,10 +1202,10 @@ export struct ReminderEditPage {
     this.sceneBusy = true;
     this.sceneError = '';
     try {
+      // 改名级联由 LocationSceneService 的 renameCascade 在服务层完成；
+      // 这里只消费几何同步的结果，避免再遍历一次并重复注册围栏。
       const outcome: SceneUpdateResult = await service.updateScene(this.sceneEditingId, name, radius);
       const scene: Scene = outcome.scene;
-      // 改名后同步仍在使用该地点的提醒，避免详情页显示旧名称
-      const nameSynced: boolean = await this.cascadeSceneName(scene.id, scene.name);
       try {
         this.scenes = await service.list();
       } catch (_) {
@@ -1154,51 +1215,13 @@ export struct ReminderEditPage {
       }
       this.closeSceneEditor();
       this.saveError = '';
-      const synced: boolean = outcome.remindersSynced && nameSynced;
       this.getUIContext().getPromptAction().showToast({
-        message: synced ? '已修改地点' : '地点已更新，部分提醒未能同步'
+        message: outcome.remindersSynced ? '已修改地点' : '地点已更新，部分提醒未能同步'
       });
     } catch (error) {
       this.sceneError = this.sceneMutationErrorMessage(error);
     } finally {
       this.sceneBusy = false;
-    }
-  }
-
-  /** 场景改名后，把 ACTIVE/DISABLED 提醒里的 sceneName 一起更新；完成的提醒保留旧名 */
-  private async cascadeSceneName(sceneId: string, newName: string): Promise<boolean> {
-    try {
-      const services = getAppServices();
-      const all = await services.reminderService.findAll();
-      if (!all.success || all.data === undefined) {
-        return false;
-      }
-      let synced: boolean = true;
-      for (let i = 0; i < all.data.length; i++) {
-        const reminder: Reminder = all.data[i];
-        if (reminder.sceneId !== sceneId || reminder.sceneName === newName) {
-          continue;
-        }
-        if (reminder.status !== ReminderStatus.ACTIVE && reminder.status !== ReminderStatus.DISABLED) {
-          continue;
-        }
-        const input: CreateReminderInput = {
-          content: reminder.content,
-          triggerType: reminder.triggerType,
-          triggerTime: reminder.triggerTime,
-          sceneId: sceneId,
-          sceneName: newName,
-          locationTriggerMode: reminder.locationTriggerMode,
-          source: reminder.source
-        };
-        const result = await services.reminderService.update(reminder.id, input);
-        if (!result.success) {
-          synced = false;
-        }
-      }
-      return synced;
-    } catch (_) {
-      return false;
     }
   }
 
@@ -1567,6 +1590,18 @@ export struct ReminderEditPage {
   @Builder
   SaveBlock() {
     Column({ space: StyleConstants.SPACE_SM }) {
+      if (this.saveWarning !== '') {
+        // 非阻断提示：提醒已保存，只是投递（通知/围栏）暂未生效
+        Text(this.saveWarning)
+          .fontSize(StyleConstants.FONT_SECTION_INDEX)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(Theme.alert(this.uiMode))
+          .maxLines(3)
+          .width('100%')
+          .padding({ left: 8, right: 8, top: 8, bottom: 8 })
+          .backgroundColor(Theme.subtleBg(this.uiMode))
+          .border({ width: { left: 3 }, color: Theme.alert(this.uiMode) })
+      }
       if (this.saveError !== '') {
         Text(this.saveError)
           .fontSize(StyleConstants.FONT_SECTION_INDEX)
@@ -1588,39 +1623,63 @@ export struct ReminderEditPage {
             this.askLocationForSave();
           })
       }
-      Text('存草稿')
-        .fontSize(StyleConstants.FONT_BODY_SM)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(Theme.sub(this.uiMode))
-        .decoration({ type: TextDecorationType.Underline })
-        .height(StyleConstants.TOUCH_TARGET_MIN)
-        .width('100%')
-        .textAlign(TextAlign.Center)
-        .onClick(() => {
-          this.saveDraftInPlace();
-        })
+      if (!this.saved) {
+        Text('存草稿')
+          .fontSize(StyleConstants.FONT_BODY_SM)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(Theme.sub(this.uiMode))
+          .decoration({ type: TextDecorationType.Underline })
+          .height(StyleConstants.TOUCH_TARGET_MIN)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.saveDraftInPlace();
+          })
 
-      Row() {
-        Text('保存提醒')
-          .fontSize(StyleConstants.FONT_BODY)
-          .fontWeight(900)
-          .fontColor($r('app.color.archive_paper'))
-        Blank()
-        Text('→')
-          .fontSize(StyleConstants.FONT_BODY)
-          .fontWeight(900)
-          .fontColor($r('app.color.archive_paper'))
+        Row() {
+          Text('保存提醒')
+            .fontSize(StyleConstants.FONT_BODY)
+            .fontWeight(900)
+            .fontColor($r('app.color.archive_paper'))
+          Blank()
+          Text('→')
+            .fontSize(StyleConstants.FONT_BODY)
+            .fontWeight(900)
+            .fontColor($r('app.color.archive_paper'))
+        }
+        .width('100%')
+        .height(52)
+        .padding({
+          left: StyleConstants.SPACE_LG,
+          right: StyleConstants.SPACE_LG
+        })
+        .backgroundColor($r('app.color.archive_ink'))
+        .onClick(() => {
+          this.save();
+        })
+      } else {
+        Row() {
+          Text('返回')
+            .fontSize(StyleConstants.FONT_BODY)
+            .fontWeight(900)
+            .fontColor($r('app.color.archive_paper'))
+          Blank()
+          Text('→')
+            .fontSize(StyleConstants.FONT_BODY)
+            .fontWeight(900)
+            .fontColor($r('app.color.archive_paper'))
+        }
+        .width('100%')
+        .height(52)
+        .padding({
+          left: StyleConstants.SPACE_LG,
+          right: StyleConstants.SPACE_LG
+        })
+        .backgroundColor($r('app.color.archive_ink'))
+        .onClick(() => {
+          this.pathStack.pop();
+        })
       }
-      .width('100%')
-      .height(52)
-      .padding({
-        left: StyleConstants.SPACE_LG,
-        right: StyleConstants.SPACE_LG
-      })
-      .backgroundColor($r('app.color.archive_ink'))
-      .onClick(() => {
-        this.save();
-      })
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')

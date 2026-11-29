@@ -32,6 +32,8 @@ export interface PredictionContext {
   sceneName: string;
   /** 刚创建 / 刚完成的提醒内容，用于与清单和历史比对。 */
   reminderContent: string;
+  /** 触发本次计算的提醒 ID：历史统计要排除它自己（它刚入库，会污染样本）。 */
+  sourceReminderId?: string;
   now: number;
 }
 

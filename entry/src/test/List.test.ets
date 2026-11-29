@@ -21,6 +21,9 @@ import timetableParseTest from './TimetableParse.test';
 import timetableServiceTest from './TimetableService.test';
 import appServicesTest from './AppServices.test';
 import zhipuAIProviderTest from './ZhipuAIProvider.test';
+import predictionSuggestionStoreTest from './prediction/PredictionSuggestionStore.test';
+import predictionChecklistTest from './prediction/PredictionChecklist.test';
+import predictionPrefTest from './prediction/PredictionPref.test';
 
 export default function testsuite() {
   localUnitTest();
@@ -46,4 +49,7 @@ export default function testsuite() {
   timetableServiceTest();
   appServicesTest();
   zhipuAIProviderTest();
+  predictionSuggestionStoreTest();
+  predictionChecklistTest();
+  predictionPrefTest();
 }

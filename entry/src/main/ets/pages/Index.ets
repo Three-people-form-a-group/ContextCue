@@ -16,6 +16,7 @@ import { SettingsPage } from './SettingsPage';
 import { ReminderDetailPage } from './ReminderDetailPage';
 import { ReminderEditPage } from './ReminderEditPage';
 import { DraftListPage } from './DraftListPage';
+import { SceneManagePage } from './SceneManagePage';
 
 /**
  * 应用唯一 @Entry 根页面：
@@ -136,6 +137,8 @@ struct Index {
       ReminderEditPage({ pathStack: this.pathStack })
     } else if (name === RouterConstants.PAGE_DRAFT_LIST) {
       DraftListPage({ pathStack: this.pathStack })
+    } else if (name === RouterConstants.PAGE_SCENE_MANAGE) {
+      SceneManagePage({ pathStack: this.pathStack })
     } else if (name === RouterConstants.PAGE_SETTINGS) {
       NavDestination() {
         SettingsPage({ pathStack: this.pathStack })

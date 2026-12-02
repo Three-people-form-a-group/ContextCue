@@ -1,6 +1,7 @@
 import { StyleConstants } from '../common/StyleConstants';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
+import { RouterConstants, SceneManageNavParam } from '../common/RouterConstants';
 import { TopBar } from '../components/TopBar';
 import { getAppServices } from '../app/AppServiceRegistry';
 import { notificationManager } from '@kit.NotificationKit';
@@ -594,12 +595,12 @@ export struct SettingsPage {
 
         Row({ space: StyleConstants.SPACE_MD }) {
           Column({ space: 2 }) {
-            Text('地点触发')
+            Text('地点管理')
               .fontSize(StyleConstants.FONT_BODY)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'))
             Text(this.sceneCount === 0
-              ? '还没有保存地点，可在编辑台用当前位置新增'
+              ? '提前用当前位置保存常去地点，新建提醒时直接选择'
               : `已保存 ${this.sceneCount} 个地点` +
                 (this.activeLocationCount > 0 ? `，同时激活 ${this.activeLocationCount} 条` : ''))
               .fontSize(StyleConstants.FONT_SECTION_INDEX)
@@ -609,10 +610,10 @@ export struct SettingsPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-          Text('到达时')
+          Text('去管理 ›')
             .fontSize(StyleConstants.FONT_BODY_SM)
             .fontWeight(900)
-            .fontColor($r('app.color.text_primary'))
+            .fontColor(Theme.accent(this.uiMode))
             .maxLines(1)
         }
         .width('100%')
@@ -621,6 +622,10 @@ export struct SettingsPage {
           bottom: StyleConstants.SPACE_MD
         })
         .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.pathStack.pushPathByName(RouterConstants.PAGE_SCENE_MANAGE,
+            new SceneManageNavParam('settings'));
+        })
 
         if (this.activeLocationCount >= 90) {
           Text('同时激活的地点提醒接近系统围栏上限（约 100 条），建议暂停不用的地点提醒。')

@@ -45,7 +45,6 @@ struct Index {
     DraftStore.init(getContext(this));
     RefreshSignal.ensure();
     NotifyPref.load(getContext(this));
-    this.ensureNotificationPermission();
     // 冷启动时 @Watch 不会触发，这里补一次；等 Navigation 完成首次挂载再跳
     setTimeout(() => {
       this.openPendingReminder();
@@ -55,6 +54,11 @@ struct Index {
   onPageShow(): void {
     // 课程表提醒是滚动窗口；启动/回前台补排本周和下周，台账持久化后重复调用安全
     this.ensureTimetableReminders();
+    // 通知授权必须在页面真正显示后再请求（API 要求 loadContent 之后）；
+    // 放在 aboutToAppear 里会早于窗口完成，可能让系统状态库停在错误状态。
+    setTimeout(() => {
+      this.ensureNotificationPermission();
+    }, 0);
   }
 
   private async ensureTimetableReminders(): Promise<void> {

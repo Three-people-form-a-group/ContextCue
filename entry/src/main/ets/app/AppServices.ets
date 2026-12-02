@@ -27,6 +27,8 @@ export interface AppServices {
   readonly timetableService: TimetableService;
   /** 场景列表与定位授权；开发组合没有真实定位能力，因此缺省。 */
   readonly sceneService?: LocationSceneService;
+  /** 当前进程是否注入了真实 AI Provider；Fake 联调样例不算配置。 */
+  readonly aiConfigured: boolean;
   readonly mode: AppRuntimeMode;
 }
 
@@ -41,6 +43,8 @@ export interface AppServiceDependencies {
   sceneResolver: SceneResolver;
   sceneService?: LocationSceneService;
   aiProvider: AIModelProvider;
+  /** 真实模型是否为 Zhipu(GLM)；开发组合的 Fake 不设置。 */
+  aiConfigured?: boolean;
   now: () => number;
   newId: () => string;
 }
@@ -74,6 +78,7 @@ export function createAppServices(dependencies: AppServiceDependencies): AppServ
     aiService: aiService,
     timetableService: timetableService,
     sceneService: dependencies.sceneService,
+    aiConfigured: dependencies.aiConfigured === true,
     mode: dependencies.mode
   };
 }

@@ -117,6 +117,7 @@ export function createIntegratedServices(config: AIProviderConfig | undefined,
     sceneResolver: catalog,
     sceneService: sceneService,
     aiProvider: aiProvider,
+    aiConfigured: config !== undefined,
     now: now,
     newId: newId
   });

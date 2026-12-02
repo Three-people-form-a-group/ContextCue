@@ -5,6 +5,10 @@ import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
 import { parseAIProviderConfig } from '../ai/provider/AIProviderConfig';
 import { LOCAL_AI_CONFIG_FILENAME } from '../ai/provider/LocalAIConfigReader';
+import { ZhipuAIModelProvider } from '../ai/provider/ZhipuAIModelProvider';
+import { OhosAIChatClient } from '../ai/provider/OhosAIChatClient';
+import { AIProviderResult } from '../ai/provider/AIModelProvider';
+import { AIParseContext } from '../ai/contract/AIService';
 
 /**
  * 开发联调用：在应用内粘贴 AI 配置，写进沙箱 files/ai.config.local.json。
@@ -20,6 +24,9 @@ export struct AiConfigSheet {
   @State text: string = '';
   @State message: string = '';
   @State configured: boolean = false;
+  @State testing: boolean = false;
+  @State testMessage: string = '';
+  @State testOk: boolean = false;
   @StorageLink('uiMode') uiMode: string = UiMode.JOURNAL;
 
   private filePath(): string {
@@ -76,6 +83,43 @@ export struct AiConfigSheet {
     }
     this.getUIContext().getPromptAction().showToast({ message: '已保存，重启应用后生效' });
     this.onClose();
+  }
+
+  /** 直接拿文本框里的配置请求一次真实模型，验证 Key/endpoint/model 与网络是否可用 */
+  private async testConnection(): Promise<void> {
+    if (this.testing) {
+      return;
+    }
+    const config = parseAIProviderConfig(this.text.trim());
+    if (config === undefined) {
+      this.testOk = false;
+      this.testMessage = '格式不正确：需要 apiKey、endpoint、model';
+      return;
+    }
+    this.testing = true;
+    this.testOk = false;
+    this.testMessage = '正在连接真实模型…';
+    try {
+      const provider = new ZhipuAIModelProvider(config, new OhosAIChatClient());
+      const context: AIParseContext = {
+        now: Date.now(),
+        timeZone: 'Asia/Shanghai',
+        locale: 'zh-CN'
+      };
+      const result: AIProviderResult = await provider.requestParse('明天下午三点提醒我交作业', context);
+      if (result.failure !== undefined) {
+        this.testMessage = `连接失败：${result.failure.code}`;
+      } else if (result.rawResponse === undefined) {
+        this.testMessage = '连接失败：模型没有返回内容';
+      } else {
+        this.testOk = true;
+        this.testMessage = '连接成功，模型已返回结果';
+      }
+    } catch (_) {
+      this.testMessage = '连接失败，请检查网络、Key、endpoint 和 model';
+    } finally {
+      this.testing = false;
+    }
   }
 
   private clear(): void {
@@ -149,6 +193,8 @@ export struct AiConfigSheet {
               .onChange((value: string) => {
                 this.text = value;
                 this.message = '';
+                this.testMessage = '';
+                this.testOk = false;
               })
               .fontSize(12)
               .fontColor(Theme.text(this.uiMode))
@@ -158,7 +204,7 @@ export struct AiConfigSheet {
               .width('100%')
 
             Row({ space: 10 }) {
-              Text(this.configured ? '已配置（重启后生效）' : '当前未配置：解析使用内置示例')
+              Text(this.configured ? '已配置（重启后生效）' : '当前未配置：解析不可用')
                 .fontSize(11)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.configured ? Theme.accent(this.uiMode) : Theme.sub(this.uiMode))
@@ -175,6 +221,32 @@ export struct AiConfigSheet {
                     this.clear();
                   })
               }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Row({ space: 10 }) {
+              Text(this.testing ? '测试中…' : '测试连接')
+                .fontSize(11)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.testing ? Theme.sub(this.uiMode) : Theme.ink(this.uiMode))
+                .decoration({ type: TextDecorationType.Underline })
+                .height(32)
+                .padding({ left: 8, right: 8 })
+                .textAlign(TextAlign.Center)
+                .onClick(() => {
+                  if (!this.testing) {
+                    this.testConnection();
+                  }
+                })
+              Text(this.testMessage)
+                .fontSize(10)
+                .fontWeight(this.testOk ? FontWeight.Bold : FontWeight.Regular)
+                .fontColor(this.testMessage === ''
+                  ? Theme.sub(this.uiMode)
+                  : (this.testOk ? Theme.accent(this.uiMode) : Theme.alert(this.uiMode)))
+                .layoutWeight(1)
+                .maxLines(2)
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)

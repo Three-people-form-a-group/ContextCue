@@ -120,6 +120,8 @@ export struct SettingsPage {
   /** AI 配置弹层与当前是否已配置 */
   @State showAiConfig: boolean = false;
   @State aiConfigured: boolean = false;
+  /** 当前进程实际注入的是否为真实模型（Fake 样例不算） */
+  @State aiRunning: boolean = false;
   /** 定位权限/开关状态与已保存的场景数 */
   @State locationState: SceneLocationState = SceneLocationState.PERMISSION_DENIED;
   @State sceneCount: number = 0;
@@ -130,6 +132,7 @@ export struct SettingsPage {
     this.notificationEnabled = notificationManager.isNotificationEnabledSync();
     this.notifyOn = NotifyPref.enabled();
     this.aiConfigured = this.aiConfigExists();
+    this.aiRunning = this.aiRuntimeConfigured();
     this.refreshLocation();
   }
 
@@ -201,6 +204,14 @@ export struct SettingsPage {
   private aiConfigExists(): boolean {
     try {
       return fs.accessSync(`${getContext(this).filesDir}/${LOCAL_AI_CONFIG_FILENAME}`);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private aiRuntimeConfigured(): boolean {
+    try {
+      return getAppServices().aiConfigured;
     } catch (_) {
       return false;
     }
@@ -344,6 +355,7 @@ export struct SettingsPage {
           onClose: () => {
             this.showAiConfig = false;
             this.aiConfigured = this.aiConfigExists();
+            this.aiRunning = this.aiRuntimeConfigured();
           }
         })
       }
@@ -660,9 +672,11 @@ export struct SettingsPage {
               .fontSize(StyleConstants.FONT_BODY)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'))
-            Text(this.aiConfigured
-              ? '已配置真实模型，重启应用后生效'
-              : '未配置：解析使用内置示例，也可以手动填写')
+            Text(this.aiRunning
+              ? '已配置真实模型'
+              : this.aiConfigured
+                ? '已保存配置，重启应用后生效'
+                : '未配置：自然语言解析不可用，可手动填写')
               .fontSize(StyleConstants.FONT_SECTION_INDEX)
               .fontColor(Theme.sub(this.uiMode))
               .maxLines(2)

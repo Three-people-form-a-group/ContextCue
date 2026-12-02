@@ -178,6 +178,14 @@ export struct ReminderEditPage {
     }
   }
 
+  private aiConfigured(): boolean {
+    try {
+      return getAppServices().aiConfigured;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /** 编辑模式：按 id 从服务读最新提醒填表（导航参数只带 id） */
   private async loadOriginal(): Promise<void> {
     const result = await getAppServices().reminderService.findById(this.originalId);
@@ -328,6 +336,12 @@ export struct ReminderEditPage {
     const text: string = this.nlText.trim();
     if (text === '') {
       this.nlMessage = '先输入一句话，例如“明天下午五点去图书馆还书”';
+      this.nlRetryable = false;
+      return;
+    }
+    if (!this.aiConfigured()) {
+      // 没配真实模型时不再用内置样例假装解析，直接告诉用户当前能力边界
+      this.nlMessage = '还没有配置 AI，自然语言解析不可用。请到 设置 → AI 与辅助 → AI 配置';
       this.nlRetryable = false;
       return;
     }

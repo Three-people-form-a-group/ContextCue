@@ -18,6 +18,17 @@ export struct TimetableImportGuide {
   @State showAfter: boolean = false;
   @State showErrors: boolean = false;
 
+  private isCsvLike(): boolean {
+    return this.format === 'csv' || this.format === 'table';
+  }
+
+  private formatLabel(): string {
+    if (this.format === 'table') {
+      return '粘贴表格';
+    }
+    return this.format === 'json' ? 'JSON 文件' : 'CSV 文件';
+  }
+
   private minimalJson(): string {
     return `{
   "semesterName": "2026 秋季",
@@ -168,7 +179,8 @@ export struct TimetableImportGuide {
 
       Column() {
         Row() {
-          Text(this.format === 'csv' ? 'CSV 导入教程' : 'JSON 导入教程')
+          Text(this.format === 'table' ? '粘贴表格教程'
+            : (this.format === 'csv' ? 'CSV 导入教程' : 'JSON 导入教程'))
             .fontSize(15)
             .fontWeight(900)
             .fontColor(Theme.text(this.uiMode))
@@ -191,14 +203,20 @@ export struct TimetableImportGuide {
         Scroll() {
           Column() {
             this.Body('入口：底部「日程」→ 顶部切到「课表」→ 右上角「导入」→ 选择「' +
-              (this.format === 'csv' ? 'CSV 文件' : 'JSON 文件') + '」。')
+              this.formatLabel() + '」。')
 
-            if (this.format === 'csv') {
-              this.Body('第一种：直接用教务导出的表格。\n' +
-                '在电脑的 Excel / WPS 里打开教务导出的课程表（.xls / .xlsx 都可以先打开），整理成“一行一门课”，' +
-                '然后「文件 → 另存为 → CSV UTF-8（逗号分隔）」。把文件发到手机，再按上面的入口导入。\n' +
-                '如果只有「CSV（逗号分隔）」也可以，应用会尝试按 GBK/UTF-8 读取。')
-              this.Body('第二种：没有表格时，按下面的列名新建一个 CSV。')
+            if (this.isCsvLike()) {
+              if (this.format === 'table') {
+                this.Body('在电脑的 Excel / WPS，或教务网页的课表表格里，从表头开始选中整张表，复制；' +
+                  '回到应用按上面的入口进入「粘贴表格」，长按输入框粘贴，再点「解析表格」。\n' +
+                  '表格需要一行一门课，并且包含表头。')
+              } else {
+                this.Body('第一种：直接用教务导出的表格。\n' +
+                  '在电脑的 Excel / WPS 里打开教务导出的课程表（.xls / .xlsx 都可以先打开），整理成“一行一门课”，' +
+                  '然后「文件 → 另存为 → CSV UTF-8（逗号分隔）」。把文件发到手机，再按上面的入口导入。\n' +
+                  '如果只有「CSV（逗号分隔）」也可以，应用会尝试按 GBK/UTF-8 读取。')
+              }
+              this.Body('没有现成文件时，也可以按下面的列名自己整理。')
               Text('示例 CSV（长按下面这段可复制）')
                 .fontSize(11)
                 .fontWeight(900)
@@ -232,8 +250,8 @@ export struct TimetableImportGuide {
               this.CodeBlock(this.showExampleFull ? this.fullJson() : this.minimalJson())
             }
 
-            this.ToggleRow(this.format === 'csv' ? '列名与格式' : '字段说明', 'fields')
-            if (this.format === 'csv') {
+            this.ToggleRow(this.isCsvLike() ? '列名与格式' : '字段说明', 'fields')
+            if (this.isCsvLike()) {
               this.FieldRow('课程名称', '必填。表头也可以叫 课程名 / 课程 / 名称')
               this.FieldRow('星期', '必填。1–7 或 周一…周日 / 星期一…星期日')
               this.FieldRow('开始时间 / 结束时间', 'HH:mm，例如 08:00；与节次列二选一')
@@ -260,15 +278,16 @@ export struct TimetableImportGuide {
                 '· 旧课表生成的未来上课提醒会清理，已触发/已完成的保留。\n' +
                 '· 会生成本周和下周的提醒；课程时间就是提醒时间。\n' +
                 '· 导入后可以在课表里点课程修改/删除，也可以用右上角「作息」调整节次。' +
-                (this.format === 'csv'
-                  ? '\n· CSV 没有学期和当前周，导入页会让你填一个“本周第几周”。\n' +
+                (this.isCsvLike()
+                  ? '\n· ' + (this.format === 'table' ? '粘贴的表格' : 'CSV') +
+                    '没有学期和当前周，导入页会让你填一个“本周第几周”。\n' +
                     '· 如果表格是“开始节次/结束节次”，应用会用课表页右上角「作息」的时间换算；先设好作息再导入更准确。'
                   : ''))
             }
 
             this.ToggleRow('常见错误', 'errors')
             if (this.showErrors) {
-              this.Body(this.format === 'csv'
+              this.Body(this.isCsvLike()
                 ? '· 表头没对上：用导入页的列映射手动指定。\n' +
                   '· 星期不是 1–7/周一…周日，或时间不是 HH:mm。\n' +
                   '· 合并单元格、多个 sheet、两行表头：先在 Excel 里整理成一行一门课。\n' +

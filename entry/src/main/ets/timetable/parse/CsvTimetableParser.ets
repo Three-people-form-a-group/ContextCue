@@ -66,8 +66,8 @@ function detectDelimiter(text: string): string {
 }
 
 /** 解析 CSV：支持引号、逗号/分号/制表符、CRLF、BOM；返回逐行单元格 */
-export function parseCsv(text: string): string[][] {
-  const delimiter: string = detectDelimiter(text);
+export function parseCsv(text: string, forcedDelimiter?: string): string[][] {
+  const delimiter: string = forcedDelimiter === undefined ? detectDelimiter(text) : forcedDelimiter;
   const rows: string[][] = [];
   let row: string[] = [];
   let cell: string = '';
@@ -169,16 +169,18 @@ function findColumn(headers: string[], aliases: string[]): number {
 /** 自动识别常见教务表头；识别不到返回 -1，由页面让用户手动映射 */
 export function autoDetectColumns(headers: string[]): CsvColumnMap {
   return {
-    name: findColumn(headers, ['课程名称', '课程名', '课程', '科目', '名称', 'course', 'coursename']),
-    day: findColumn(headers, ['星期', '周几', '星期几', '上课星期', 'day', 'weekday', 'dayofweek']),
+    name: findColumn(headers, ['课程名称', '课程名', '教学班', '课程班', '课程', '科目', '名称',
+      'subject', 'course', 'coursename']),
+    day: findColumn(headers, ['星期', '周几', '星期几', '上课星期', '上课日', 'day', 'weekday', 'dayofweek']),
     // 只认“时间”，不要用泛化的“开始/结束”误吃“开始节次/结束节次”
-    start: findColumn(headers, ['开始时间', '上课时间', '起始时间', 'starttime']),
-    end: findColumn(headers, ['结束时间', '下课时间', '终止时间', 'endtime']),
-    startPeriod: findColumn(headers, ['开始节次', '开始节', '起始节次', '起始节', 'startperiod']),
-    endPeriod: findColumn(headers, ['结束节次', '结束节', '终止节次', '终止节', 'endperiod']),
-    weeks: findColumn(headers, ['上课周次', '周次', '周数', '教学周', 'weeks', 'week']),
-    teacher: findColumn(headers, ['任课教师', '任课老师', '上课教师', '教师', '老师', 'teacher']),
-    location: findColumn(headers, ['上课地点', '教室名称', '教室', '地点', '场地', 'location', 'room'])
+    start: findColumn(headers, ['开始时间', '上课时间', '起始时间', '上课时刻', 'starttime']),
+    end: findColumn(headers, ['结束时间', '下课时间', '终止时间', '下课时刻', 'endtime']),
+    startPeriod: findColumn(headers, ['开始节次', '开始节', '起始节次', '起始节', '上课节次', '起节', 'startperiod']),
+    endPeriod: findColumn(headers, ['结束节次', '结束节', '终止节次', '终止节', '下课节次', '止节', 'endperiod']),
+    weeks: findColumn(headers, ['上课周次', '周次', '周数', '教学周', '起止周', '上课周', 'weeks', 'week']),
+    teacher: findColumn(headers, ['任课教师', '任课老师', '上课教师', '授课教师', '教师', '老师', 'teacher']),
+    location: findColumn(headers, ['上课地点', '教室名称', '教室', '地点', '场地', '上课教室', '授课地点',
+      'location', 'room', 'classroom'])
   };
 }
 

@@ -4,6 +4,7 @@ import { StyleConstants } from '../common/StyleConstants';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
 import { ScheduleModel } from '../common/ScheduleModel';
+import { PeriodRow } from '../common/TimetableCourse';
 import { getAppServices } from '../app/AppServiceRegistry';
 import { parseTimetableData, TimetableDataParseResult } from '../timetable/parse/TimetableDataParser';
 import { CourseDraft, TimetableDraft } from '../timetable/model/TimetableTypes';
@@ -28,10 +29,13 @@ import { TimetableImportGuide } from './TimetableImportGuide';
 export struct TimetableImportSheet {
   onApply: (draft: TimetableDraft) => void = () => {};
   onClose: () => void = () => {};
+  /** 去课表页打开作息设置；设置完需要重新进入导入 */
+  onEditSchedule: () => void = () => {};
 
-  /** '' 选择格式；json 文件；paste 粘贴 JSON；csv 文件 */
+  /** '' 选择格式；json 文件；paste 粘贴 JSON；csv 文件；table 粘贴表格 */
   @State mode: string = '';
   @State text: string = '';
+  @State tableText: string = '';
   @State draft: TimetableDraft | undefined = undefined;
   @State issuesText: string = '';
   @State busy: boolean = false;
@@ -56,6 +60,8 @@ export struct TimetableImportSheet {
   /** 用课表页当前作息把“第几节”换算成时间 */
   private periodModel: ScheduleModel = ScheduleModel.regular();
   @State hasStoredSchedule: boolean = false;
+  /** 没有已保存作息时，必须让用户确认默认作息，不能悄悄用 */
+  @State periodConfirmed: boolean = false;
   @State showMapping: boolean = false;
   @State semesterName: string = '我的课程表';
   /** CSV 没有当前周信息，必须让用户明确填一次 */
@@ -110,6 +116,27 @@ export struct TimetableImportSheet {
     } catch (_) {
     }
     return name;
+  }
+
+  private async parseTable(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    const text: string = this.tableText.trim();
+    if (text === '') {
+      this.issuesText = '先在上面粘贴从 Excel/教务页面复制的表格';
+      return;
+    }
+    this.busy = true;
+    this.issuesText = '';
+    try {
+      // 粘贴表格同样要用课表页当前作息换算节次
+      await this.loadPeriodModel();
+      // Excel / 网页复制出来的表格是制表符分隔，强制用 tab，避免单元格里的逗号被误判
+      this.processCsv(text, '\t');
+    } finally {
+      this.busy = false;
+    }
   }
 
   private async loadPeriodModel(): Promise<void> {
@@ -191,8 +218,8 @@ export struct TimetableImportSheet {
     }
   }
 
-  private processCsv(content: string): void {
-    const rows: string[][] = parseCsv(content);
+  private processCsv(content: string, forcedDelimiter?: string): void {
+    const rows: string[][] = parseCsv(content, forcedDelimiter);
     if (rows.length < 2) {
       this.draft = undefined;
       this.issuesText = 'CSV 至少需要一行表头和一行课程';
@@ -216,6 +243,7 @@ export struct TimetableImportSheet {
     this.mapWeeks = map.weeks;
     this.mapTeacher = map.teacher;
     this.mapLocation = map.location;
+    this.periodConfirmed = false;
     this.showMapping = !this.allRequiredMapped();
     if (this.semesterName.trim() === '') {
       this.semesterName = '我的课程表';
@@ -310,6 +338,11 @@ export struct TimetableImportSheet {
       this.issuesText = '表头没有全部识别：需要课程名、星期、周次，以及开始/结束时间或开始/结束节次';
       return;
     }
+    if (!this.hasTimePair() && this.hasPeriodPair() && !this.hasStoredSchedule && !this.periodConfirmed) {
+      this.draft = undefined;
+      this.issuesText = '请先确认节次时间，或点“去设置作息”';
+      return;
+    }
     const parsed: CsvCourseParseResult = buildCsvCourses(this.csvRows, this.currentMap(),
       this.csvDataStartRow, this.periodModel);
     if (parsed.issues.length > 0) {
@@ -353,10 +386,12 @@ export struct TimetableImportSheet {
     this.draft = undefined;
     this.issuesText = '';
     this.fileName = '';
+    this.tableText = '';
     this.csvHeaders = [];
     this.csvRows = [];
     this.csvDataStartRow = 2;
     this.showMapping = false;
+    this.periodConfirmed = false;
     this.showGuide = false;
   }
 
@@ -377,6 +412,20 @@ export struct TimetableImportSheet {
     this.csvRows = [];
     this.csvDataStartRow = 2;
     this.showMapping = false;
+    this.periodConfirmed = false;
+  }
+
+  private enterTable(): void {
+    this.mode = 'table';
+    this.draft = undefined;
+    this.issuesText = '';
+    this.fileName = '';
+    this.tableText = '';
+    this.csvHeaders = [];
+    this.csvRows = [];
+    this.csvDataStartRow = 2;
+    this.showMapping = false;
+    this.periodConfirmed = false;
   }
 
   build() {
@@ -433,7 +482,7 @@ export struct TimetableImportSheet {
           Column({ space: 10 }) {
             if (this.mode === '') {
               this.ChooseBlock()
-            } else if (this.mode === 'csv') {
+            } else if (this.mode === 'csv' || this.mode === 'table') {
               this.CsvBlock()
             } else {
               this.JsonBlock()
@@ -459,7 +508,7 @@ export struct TimetableImportSheet {
         .width('100%')
       }
       .width('100%')
-      .height(this.mode === '' ? '46%' : '88%')
+      .height(this.mode === '' ? '60%' : '88%')
       .padding(StyleConstants.SPACE_LG)
       .backgroundColor(Theme.surface(this.uiMode))
       .borderRadius({ topLeft: 0, topRight: StyleConstants.RADIUS_LG, bottomLeft: 0, bottomRight: 0 })
@@ -546,7 +595,34 @@ export struct TimetableImportSheet {
       this.enterCsv();
     })
 
-    Text('两种方式都会先预览；确认后才会覆盖当前课程表。')
+    Column({ space: 6 }) {
+      Row() {
+        Text('粘贴表格')
+          .fontSize(16)
+          .fontWeight(900)
+          .fontColor(Theme.text(this.uiMode))
+        Blank()
+        Text('选择 ›')
+          .fontSize(12)
+          .fontWeight(900)
+          .fontColor(Theme.accent(this.uiMode))
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      Text('在 Excel/WPS 或教务页面复制课表，直接粘贴；不用保存文件。')
+        .fontSize(11)
+        .fontColor(Theme.sub(this.uiMode))
+        .width('100%')
+    }
+    .width('100%')
+    .padding(14)
+    .border({ width: 1, color: Theme.rule(this.uiMode) })
+    .borderRadius({ topLeft: 0, topRight: 12, bottomLeft: 0, bottomRight: 12 })
+    .onClick(() => {
+      this.enterTable();
+    })
+
+    Text('三种方式都会先预览；确认后才会覆盖当前课程表。')
       .fontSize(10)
       .fontColor(Theme.sub(this.uiMode))
       .width('100%')
@@ -668,11 +744,13 @@ export struct TimetableImportSheet {
   @Builder
   CsvBlock() {
     Row({ space: 8 }) {
-      Text('选择 .csv 文件；表头识别不了可以在下面手动映射。')
+      Text(this.mode === 'table'
+        ? '在 Excel/WPS 里选中整张课表（含表头）复制，粘贴到下面。'
+        : '选择 .csv 文件；表头识别不了可以在下面手动映射。')
         .fontSize(11)
         .fontColor(Theme.sub(this.uiMode))
         .layoutWeight(1)
-      Text('查看 CSV 教程 ›')
+      Text(this.mode === 'table' ? '查看粘贴表格教程 ›' : '查看 CSV 教程 ›')
         .fontSize(11)
         .fontWeight(900)
         .fontColor(Theme.accent(this.uiMode))
@@ -681,34 +759,85 @@ export struct TimetableImportSheet {
         .padding({ left: 4, right: 4 })
         .textAlign(TextAlign.Center)
         .onClick(() => {
-          this.guideFormat = 'csv';
+          this.guideFormat = this.mode === 'table' ? 'table' : 'csv';
           this.showGuide = true;
         })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
 
-    Text(this.busy ? '读取中…' : '选择 CSV 文件')
-      .fontSize(12)
-      .fontWeight(900)
-      .fontColor(this.busy ? Theme.sub(this.uiMode) : Theme.accent(this.uiMode))
-      .height(36)
-      .padding({ left: 10, right: 10 })
-      .textAlign(TextAlign.Center)
-      .border({ width: 1, color: Theme.rule(this.uiMode) })
-      .borderRadius({ topLeft: 0, topRight: 8, bottomLeft: 0, bottomRight: 8 })
-      .onClick(() => {
-        if (!this.busy) {
-          this.pickFile('csv');
-        }
-      })
-
-    if (this.fileName !== '') {
-      Text(`已选择：${this.fileName}`)
-        .fontSize(10)
-        .fontColor(Theme.sub(this.uiMode))
-        .maxLines(1)
+    if (this.mode === 'table') {
+      TextArea({ text: this.tableText, placeholder: '在 Excel/WPS 里选中课表复制，然后在这里粘贴' })
+        .onChange((value: string) => {
+          this.tableText = value;
+          this.draft = undefined;
+          this.issuesText = '';
+          this.csvHeaders = [];
+          this.csvRows = [];
+        })
+        .fontSize(12)
+        .fontColor(Theme.text(this.uiMode))
+        .backgroundColor(Theme.subtleBg(this.uiMode))
+        .height(150)
         .width('100%')
+
+      Row({ space: 10 }) {
+        Text(this.busy ? '解析中…' : '解析表格')
+          .fontSize(12)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.busy ? Theme.sub(this.uiMode) : Theme.accent(this.uiMode))
+          .height(36)
+          .padding({ left: 10, right: 10 })
+          .textAlign(TextAlign.Center)
+          .border({ width: 1, color: Theme.rule(this.uiMode) })
+          .borderRadius({ topLeft: 0, topRight: 8, bottomLeft: 0, bottomRight: 8 })
+          .onClick(() => {
+            if (!this.busy) {
+              this.parseTable();
+            }
+          })
+        Text('清空')
+          .fontSize(12)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(Theme.sub(this.uiMode))
+          .height(36)
+          .padding({ left: 10, right: 10 })
+          .textAlign(TextAlign.Center)
+          .border({ width: 1, color: Theme.rule(this.uiMode) })
+          .borderRadius({ topLeft: 0, topRight: 8, bottomLeft: 0, bottomRight: 8 })
+          .onClick(() => {
+            this.tableText = '';
+            this.csvHeaders = [];
+            this.csvRows = [];
+            this.draft = undefined;
+            this.issuesText = '';
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    } else {
+      Text(this.busy ? '读取中…' : '选择 CSV 文件')
+        .fontSize(12)
+        .fontWeight(900)
+        .fontColor(this.busy ? Theme.sub(this.uiMode) : Theme.accent(this.uiMode))
+        .height(36)
+        .padding({ left: 10, right: 10 })
+        .textAlign(TextAlign.Center)
+        .border({ width: 1, color: Theme.rule(this.uiMode) })
+        .borderRadius({ topLeft: 0, topRight: 8, bottomLeft: 0, bottomRight: 8 })
+        .onClick(() => {
+          if (!this.busy) {
+            this.pickFile('csv');
+          }
+        })
+
+      if (this.fileName !== '') {
+        Text(`已选择：${this.fileName}`)
+          .fontSize(10)
+          .fontColor(Theme.sub(this.uiMode))
+          .maxLines(1)
+          .width('100%')
+      }
     }
 
     if (this.csvHeaders.length > 0) {
@@ -801,13 +930,8 @@ export struct TimetableImportSheet {
           })
       }
 
-      if (!this.hasTimePair() && this.hasPeriodPair() && !this.hasStoredSchedule) {
-        Text('当前还没有作息，已用默认 45 分钟/10 分钟课间换算节次；先在课表页右上角「作息」设好再导入会更准确。')
-          .fontSize(10)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Theme.alert(this.uiMode))
-          .maxLines(3)
-          .width('100%')
+      if (!this.hasTimePair() && this.hasPeriodPair()) {
+        this.PeriodTableBlock()
       }
 
       Text('CSV 不含作息；导入后可在课表页右上角「作息」调整节次。')
@@ -816,6 +940,70 @@ export struct TimetableImportSheet {
         .maxLines(2)
         .width('100%')
     }
+  }
+
+  /** 节次换算时间必须让用户看见并确认；没有已存作息时不允许直接拿默认值导入 */
+  @Builder
+  PeriodTableBlock() {
+    Text(this.hasStoredSchedule ? '节次时间（按当前作息换算）' : '节次时间（尚无作息，下面是默认值）')
+      .fontSize(11)
+      .fontWeight(900)
+      .fontColor(this.hasStoredSchedule ? Theme.text(this.uiMode) : Theme.alert(this.uiMode))
+      .width('100%')
+      .margin({ top: 6 })
+
+    Column() {
+      ForEach(this.periodModel.periods(), (p: PeriodRow) => {
+        Row() {
+          Text(`第 ${p.index} 节`)
+            .fontSize(10)
+            .fontColor(Theme.sub(this.uiMode))
+          Blank()
+          Text(`${p.start}–${p.end}`)
+            .fontSize(10)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Theme.text(this.uiMode))
+        }
+        .width('100%')
+        .height(24)
+        .alignItems(VerticalAlign.Center)
+      }, (p: PeriodRow) => `period-${p.index}-${p.start}-${p.end}`)
+    }
+    .width('100%')
+    .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+    .backgroundColor(Theme.subtleBg(this.uiMode))
+
+    if (!this.hasStoredSchedule) {
+      Row({ space: 8 }) {
+        Checkbox({ name: 'periodConfirm' })
+          .select(this.periodConfirmed)
+          .onChange((value: boolean) => {
+            this.periodConfirmed = value;
+            this.rebuildCsvDraft();
+          })
+        Text('使用这份默认作息导入')
+          .fontSize(11)
+          .fontColor(Theme.text(this.uiMode))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text('如果这不是你们学校的作息，请点“去设置作息”；不要按默认时间硬导。')
+        .fontSize(9)
+        .fontColor(Theme.sub(this.uiMode))
+        .maxLines(3)
+        .width('100%')
+    }
+
+    Text('去设置作息 ›')
+      .fontSize(11)
+      .fontWeight(FontWeight.Bold)
+      .fontColor(Theme.accent(this.uiMode))
+      .height(32)
+      .onClick(() => {
+        this.onEditSchedule();
+      })
   }
 
   @Builder

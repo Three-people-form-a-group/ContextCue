@@ -1116,11 +1116,16 @@ export struct TimetableView {
       if (this.showImport) {
         TimetableImportSheet({
           onApply: (draft: TimetableDraft) => {
-            // 保存成功后才关闭弹层；失败时保留用户已经粘贴的 JSON
+            // 保存成功后才关闭弹层；失败时保留用户已经粘贴/选择的内容
             this.applyImported(draft);
           },
           onClose: () => {
             this.showImport = false;
+          },
+          onEditSchedule: () => {
+            // 导入页里发现作息不对：先关导入，打开作息校准器；设置完重新导入
+            this.showImport = false;
+            this.showCalibrator = true;
           }
         })
       }

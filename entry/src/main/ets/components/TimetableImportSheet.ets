@@ -5,6 +5,7 @@ import { parseTimetableData, TimetableDataParseResult } from '../timetable/parse
 import { CourseDraft, TimetableDraft } from '../timetable/model/TimetableTypes';
 import { FakeTimetableImageParser } from '../timetable/provider/FakeTimetableImageParser';
 import { TimetableProviderResult } from '../timetable/contract/TimetableImageParser';
+import { TimetableImportGuide } from './TimetableImportGuide';
 
 /**
  * 课程表导入弹层。
@@ -23,6 +24,7 @@ export struct TimetableImportSheet {
   @State draft: TimetableDraft | undefined = undefined;
   @State issuesText: string = '';
   @State busy: boolean = false;
+  @State showGuide: boolean = false;
   @StorageLink('uiMode') uiMode: string = UiMode.JOURNAL;
 
   aboutToAppear(): void {
@@ -135,10 +137,25 @@ export struct TimetableImportSheet {
 
         Scroll() {
           Column({ space: 10 }) {
-            Text('粘贴教务 JSON，或先用「示例识别」走一遍导入流程。')
-              .fontSize(11)
-              .fontColor(Theme.sub(this.uiMode))
-              .width('100%')
+            Row({ space: 8 }) {
+              Text('粘贴教务 JSON，或先用「示例识别」走一遍导入流程。')
+                .fontSize(11)
+                .fontColor(Theme.sub(this.uiMode))
+                .layoutWeight(1)
+              Text('查看详细教程 ›')
+                .fontSize(11)
+                .fontWeight(900)
+                .fontColor(Theme.accent(this.uiMode))
+                .decoration({ type: TextDecorationType.Underline })
+                .height(32)
+                .padding({ left: 4, right: 4 })
+                .textAlign(TextAlign.Center)
+                .onClick(() => {
+                  this.showGuide = true;
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
 
             TextArea({ text: this.text, placeholder: '在此粘贴课程表 JSON' })
               .onChange((value: string) => {
@@ -236,6 +253,19 @@ export struct TimetableImportSheet {
       .padding(StyleConstants.SPACE_LG)
       .backgroundColor(Theme.surface(this.uiMode))
       .borderRadius({ topLeft: 0, topRight: StyleConstants.RADIUS_LG, bottomLeft: 0, bottomRight: 0 })
+
+      if (this.showGuide) {
+        TimetableImportGuide({
+          onUseSample: () => {
+            this.text = this.sampleJson();
+            this.showGuide = false;
+            this.parse(this.text);
+          },
+          onClose: () => {
+            this.showGuide = false;
+          }
+        })
+      }
     }
     .width('100%')
     .height('100%')

@@ -261,6 +261,26 @@ export struct SettingsPage {
     await services.timetableService.ensureUpcomingReminders();
   }
 
+  /** 设置页的「系统通知」入口：未开启先尝试授权，已开启直接跳到系统通知设置 */
+  private async openNotificationSettingsPage(): Promise<void> {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    this.notificationEnabled = notificationManager.isNotificationEnabledSync();
+    if (this.notificationEnabled) {
+      try {
+        await notificationManager.openNotificationSettings(context);
+      } catch (_) {
+      }
+      return;
+    }
+    const enabled: boolean = await ensureNotificationEnabled(context);
+    this.notificationEnabled = notificationManager.isNotificationEnabledSync();
+    if (enabled) {
+      this.getUIContext().getPromptAction().showToast({ message: '已开启通知' });
+      return;
+    }
+    this.getUIContext().getPromptAction().showToast({ message: '请在系统设置中允许 ContextCue 的通知' });
+  }
+
   /** 打开系统通知授权；回到设置页时再同步一次状态 */
   private async askNotification(): Promise<void> {
     if (this.notificationEnabled) {
@@ -314,6 +334,7 @@ export struct SettingsPage {
     .onVisibleAreaChange([0.0, 1.0], (isVisible: boolean) => {
       if (isVisible) {
         this.refreshLocation();
+        this.notificationEnabled = notificationManager.isNotificationEnabledSync();
       }
     })
 
@@ -489,16 +510,37 @@ export struct SettingsPage {
         })
         .alignItems(VerticalAlign.Center)
 
-        if (this.notifyOn && !this.notificationEnabled) {
-          Text('点此允许系统通知 ›')
-            .fontSize(StyleConstants.FONT_SECTION_INDEX)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(Theme.alert(this.uiMode))
-            .height(StyleConstants.TOUCH_TARGET_MIN)
-            .onClick(() => {
-              this.askNotification();
-            })
+        Row({ space: StyleConstants.SPACE_MD }) {
+          Column({ space: 2 }) {
+            Text('系统通知')
+              .fontSize(StyleConstants.FONT_BODY)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Text(this.notificationEnabled
+              ? '已开启，点这里可调整横幅、声音等'
+              : '未开启：到点提醒不会弹出，点这里去开启')
+              .fontSize(StyleConstants.FONT_SECTION_INDEX)
+              .fontColor(this.notificationEnabled ? Theme.sub(this.uiMode) : Theme.alert(this.uiMode))
+              .maxLines(2)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Text(this.notificationEnabled ? '已开启' : '去开启 ›')
+            .fontSize(StyleConstants.FONT_BODY_SM)
+            .fontWeight(900)
+            .fontColor(this.notificationEnabled ? Theme.accent(this.uiMode) : Theme.alert(this.uiMode))
+            .maxLines(1)
         }
+        .width('100%')
+        .padding({
+          top: StyleConstants.SPACE_MD,
+          bottom: StyleConstants.SPACE_MD
+        })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.openNotificationSettingsPage();
+        })
         this.Rule()
         // 免打扰由系统统一管理，这里不再放一个不起作用的假设置
       }

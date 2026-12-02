@@ -74,6 +74,8 @@ export struct TodayDashboard {
   @State todayWeekday: string = '';
   /** 今天 0 点的毫秒值；跨 0 点会更新，今日筛选随之重算 */
   @State todayStartMs: number = 0;
+  /** 用于超时样式的响应式时钟：每 10 秒推进一次，时间一到就重绘 */
+  @State nowMs: number = Date.now();
   private dayTimer: number = -1;
   private todayKey: string = '';
   @State viewMode: string = VIEW_ARCHIVE;
@@ -162,10 +164,10 @@ export struct TodayDashboard {
   aboutToAppear(): void {
     this.refreshToday();
     this.loadItems();
-    // 每分钟看一眼日期：跨 0 点后重新计算标题与今日列表
+    // 每 10 秒推进一次时钟：到点后立即显示“已超时”，同时处理跨 0 点换日
     this.dayTimer = setInterval(() => {
       this.refreshToday();
-    }, 60000);
+    }, 10000);
   }
 
   /** 提醒数据只从 ReminderService 读取，页面自己持有响应式副本 */
@@ -196,7 +198,9 @@ export struct TodayDashboard {
   }
 
   private refreshToday(): void {
-    const now: Date = new Date();
+    const stamp: number = Date.now();
+    this.nowMs = stamp;
+    const now: Date = new Date(stamp);
     const key: string = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
     if (key === this.todayKey) {
       return;
@@ -222,7 +226,7 @@ export struct TodayDashboard {
     if (t === undefined || isCompleted(item) || this.todayStartMs <= 0) {
       return false;
     }
-    return t < Date.now() && t >= this.todayStartMs;
+    return t < this.nowMs && t >= this.todayStartMs;
   }
 
   private noShort(index: number): string {

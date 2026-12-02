@@ -1,11 +1,15 @@
 import { CourseDraft } from '../model/TimetableTypes';
+import { ScheduleModel } from '../../common/ScheduleModel';
 
-/** 列索引；-1 表示没有这一列 */
+/** 列索引；-1 表示没有这一列。时间列与节次列二选一。 */
 export interface CsvColumnMap {
   name: number;
   day: number;
   start: number;
   end: number;
+  /** 第几节（用当前作息换算成时间） */
+  startPeriod: number;
+  endPeriod: number;
   weeks: number;
   teacher: number;
   location: number;
@@ -23,7 +27,8 @@ export interface CsvCourseParseResult {
 }
 
 export function emptyColumnMap(): CsvColumnMap {
-  return { name: -1, day: -1, start: -1, end: -1, weeks: -1, teacher: -1, location: -1 };
+  return { name: -1, day: -1, start: -1, end: -1, startPeriod: -1, endPeriod: -1,
+    weeks: -1, teacher: -1, location: -1 };
 }
 
 function detectDelimiter(text: string): string {
@@ -166,11 +171,14 @@ export function autoDetectColumns(headers: string[]): CsvColumnMap {
   return {
     name: findColumn(headers, ['课程名称', '课程名', '课程', '科目', '名称', 'course', 'coursename']),
     day: findColumn(headers, ['星期', '周几', '星期几', '上课星期', 'day', 'weekday', 'dayofweek']),
-    start: findColumn(headers, ['开始时间', '上课时间', '开始', '起始时间', 'start', 'starttime']),
-    end: findColumn(headers, ['结束时间', '下课时间', '结束', '终止时间', 'end', 'endtime']),
+    // 只认“时间”，不要用泛化的“开始/结束”误吃“开始节次/结束节次”
+    start: findColumn(headers, ['开始时间', '上课时间', '起始时间', 'starttime']),
+    end: findColumn(headers, ['结束时间', '下课时间', '终止时间', 'endtime']),
+    startPeriod: findColumn(headers, ['开始节次', '开始节', '起始节次', '起始节', 'startperiod']),
+    endPeriod: findColumn(headers, ['结束节次', '结束节', '终止节次', '终止节', 'endperiod']),
     weeks: findColumn(headers, ['上课周次', '周次', '周数', '教学周', 'weeks', 'week']),
-    teacher: findColumn(headers, ['任课教师', '任课老师', '教师', '老师', 'teacher']),
-    location: findColumn(headers, ['上课地点', '教室', '地点', '场地', 'location', 'room'])
+    teacher: findColumn(headers, ['任课教师', '任课老师', '上课教师', '教师', '老师', 'teacher']),
+    location: findColumn(headers, ['上课地点', '教室名称', '教室', '地点', '场地', 'location', 'room'])
   };
 }
 
@@ -183,7 +191,7 @@ function cell(row: string[], index: number): string {
 
 /** 星期：1 / 周一 / 星期一 / 一 / 天 都接受 */
 export function parseDayValue(text: string): number {
-  let value: string = text.trim();
+  let value: string = text.trim().replace(/\.0+$/, '');
   if (value === '') {
     return 0;
   }
@@ -217,21 +225,25 @@ export function parseTimeValue(text: string): string {
   return `${h}:${m}`;
 }
 
-/** 周次：1-16 / 1,3,5 / 1-16周 / 1-16单周 / 1-16(双) */
+/**
+ * 周次：1-16 / 1,3,5 / 1-16周 / 1-16单周 / 1-16(双)
+ * 单双周按“分段”生效：1-4周,6-16周(双) 只让第二段取双周。
+ */
 export function parseWeekList(text: string): number[] {
-  let value: string = text.trim()
-    .replace(/周/g, '')
-    .replace(/[()（）]/g, '');
-  if (value === '') {
+  const raw: string = text.trim().replace(/[()（）]/g, '');
+  if (raw === '') {
     return [];
   }
-  const oddOnly: boolean = value.indexOf('单') >= 0;
-  const evenOnly: boolean = value.indexOf('双') >= 0;
-  value = value.replace(/单/g, '').replace(/双/g, '');
-  const parts: string[] = value.split(/[,，、;；\s]+/);
+  const parts: string[] = raw.split(/[,，、;；\s]+/);
   const weeks: number[] = [];
   for (let i = 0; i < parts.length; i++) {
-    const part: string = parts[i].trim();
+    let part: string = parts[i].trim();
+    if (part === '') {
+      continue;
+    }
+    const oddOnly: boolean = part.indexOf('单') >= 0;
+    const evenOnly: boolean = part.indexOf('双') >= 0;
+    part = part.replace(/周/g, '').replace(/单/g, '').replace(/双/g, '').trim();
     if (part === '') {
       continue;
     }
@@ -246,10 +258,7 @@ export function parseWeekList(text: string): number[] {
         continue;
       }
       for (let w = from; w <= to; w++) {
-        if (oddOnly && w % 2 === 0) {
-          continue;
-        }
-        if (evenOnly && w % 2 === 1) {
+        if ((oddOnly && w % 2 === 0) || (evenOnly && w % 2 === 1)) {
           continue;
         }
         weeks.push(w);
@@ -285,9 +294,9 @@ export function detectHeaderRow(rows: string[][]): number {
     let score: number = 0;
     if (map.name >= 0) { score++; }
     if (map.day >= 0) { score++; }
-    if (map.start >= 0) { score++; }
-    if (map.end >= 0) { score++; }
     if (map.weeks >= 0) { score++; }
+    if (map.start >= 0 && map.end >= 0) { score++; }
+    if (map.startPeriod >= 0 && map.endPeriod >= 0) { score++; }
     if (score > bestScore) {
       bestScore = score;
       bestIndex = r;
@@ -296,9 +305,12 @@ export function detectHeaderRow(rows: string[][]): number {
   return bestIndex;
 }
 
-/** 根据列映射逐行转课程；有问题的行列出行号，页面阻止导入 */
+/**
+ * 根据列映射逐行转课程；有问题的行列出行号，页面阻止导入。
+ * periodModel 用于把“开始节次/结束节次”换算成时间；不传时只接受 HH:mm 时间列。
+ */
 export function buildCsvCourses(rows: string[][], map: CsvColumnMap,
-  firstDataRow: number = 2): CsvCourseParseResult {
+  firstDataRow: number = 2, periodModel?: ScheduleModel): CsvCourseParseResult {
   const courses: CourseDraft[] = [];
   const issues: CsvRowIssue[] = [];
   for (let i = 0; i < rows.length; i++) {
@@ -306,8 +318,21 @@ export function buildCsvCourses(rows: string[][], map: CsvColumnMap,
     const rowNo: number = firstDataRow + i;
     const name: string = cell(row, map.name);
     const day: number = parseDayValue(cell(row, map.day));
-    const start: string = parseTimeValue(cell(row, map.start));
-    const end: string = parseTimeValue(cell(row, map.end));
+    let start: string = '';
+    let end: string = '';
+    if (map.start >= 0 && map.end >= 0) {
+      start = parseTimeValue(cell(row, map.start));
+      end = parseTimeValue(cell(row, map.end));
+    }
+    if ((start === '' || end === '') && map.startPeriod >= 0 && map.endPeriod >= 0) {
+      const startPeriod: number = Number.parseInt(cell(row, map.startPeriod), 10);
+      const endPeriod: number = Number.parseInt(cell(row, map.endPeriod), 10);
+      if (Number.isFinite(startPeriod) && Number.isFinite(endPeriod) &&
+        startPeriod >= 1 && endPeriod >= startPeriod && periodModel !== undefined) {
+        start = periodModel.startOf(startPeriod);
+        end = periodModel.endOf(endPeriod);
+      }
+    }
     const weeks: number[] = parseWeekList(cell(row, map.weeks));
     let rowInvalid: boolean = false;
     if (name === '') {
@@ -319,7 +344,7 @@ export function buildCsvCourses(rows: string[][], map: CsvColumnMap,
       rowInvalid = true;
     }
     if (start === '' || end === '') {
-      issues.push({ row: rowNo, message: '开始/结束时间需要 HH:mm' });
+      issues.push({ row: rowNo, message: '开始/结束时间无法识别（HH:mm 或 第几节）' });
       rowInvalid = true;
     } else if (start >= end) {
       issues.push({ row: rowNo, message: '结束时间必须晚于开始时间' });

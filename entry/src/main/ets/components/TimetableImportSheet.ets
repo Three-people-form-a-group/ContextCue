@@ -3,6 +3,8 @@ import { util } from '@kit.ArkTS';
 import { StyleConstants } from '../common/StyleConstants';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
+import { ScheduleModel } from '../common/ScheduleModel';
+import { getAppServices } from '../app/AppServiceRegistry';
 import { parseTimetableData, TimetableDataParseResult } from '../timetable/parse/TimetableDataParser';
 import { CourseDraft, TimetableDraft } from '../timetable/model/TimetableTypes';
 import {
@@ -46,12 +48,18 @@ export struct TimetableImportSheet {
   @State mapDay: number = -1;
   @State mapStart: number = -1;
   @State mapEnd: number = -1;
+  @State mapStartPeriod: number = -1;
+  @State mapEndPeriod: number = -1;
   @State mapWeeks: number = -1;
   @State mapTeacher: number = -1;
   @State mapLocation: number = -1;
+  /** 用课表页当前作息把“第几节”换算成时间 */
+  private periodModel: ScheduleModel = ScheduleModel.regular();
+  @State hasStoredSchedule: boolean = false;
   @State showMapping: boolean = false;
   @State semesterName: string = '我的课程表';
-  @State anchorWeekText: string = '1';
+  /** CSV 没有当前周信息，必须让用户明确填一次 */
+  @State anchorWeekText: string = '';
 
   @StorageLink('uiMode') uiMode: string = UiMode.JOURNAL;
 
@@ -104,6 +112,23 @@ export struct TimetableImportSheet {
     return name;
   }
 
+  private async loadPeriodModel(): Promise<void> {
+    try {
+      const result = await getAppServices().timetableService.getTimetable();
+      if (result.success && result.data !== undefined) {
+        const model: ScheduleModel | undefined = ScheduleModel.fromStored(result.data.schedule);
+        if (model !== undefined) {
+          this.periodModel = model;
+          this.hasStoredSchedule = true;
+          return;
+        }
+      }
+    } catch (_) {
+    }
+    this.periodModel = ScheduleModel.regular();
+    this.hasStoredSchedule = false;
+  }
+
   private async pickFile(format: string): Promise<void> {
     if (this.busy) {
       return;
@@ -123,6 +148,7 @@ export struct TimetableImportSheet {
       this.fileName = this.fileNameOf(uri);
       const content: string = this.readText(uri);
       if (format === 'csv') {
+        await this.loadPeriodModel();
         this.processCsv(content);
       } else {
         this.text = content;
@@ -185,15 +211,14 @@ export struct TimetableImportSheet {
     this.mapDay = map.day;
     this.mapStart = map.start;
     this.mapEnd = map.end;
+    this.mapStartPeriod = map.startPeriod;
+    this.mapEndPeriod = map.endPeriod;
     this.mapWeeks = map.weeks;
     this.mapTeacher = map.teacher;
     this.mapLocation = map.location;
     this.showMapping = !this.allRequiredMapped();
     if (this.semesterName.trim() === '') {
       this.semesterName = '我的课程表';
-    }
-    if (this.anchorWeekText.trim() === '') {
-      this.anchorWeekText = '1';
     }
     this.rebuildCsvDraft();
   }
@@ -204,6 +229,8 @@ export struct TimetableImportSheet {
       day: this.mapDay,
       start: this.mapStart,
       end: this.mapEnd,
+      startPeriod: this.mapStartPeriod,
+      endPeriod: this.mapEndPeriod,
       weeks: this.mapWeeks,
       teacher: this.mapTeacher,
       location: this.mapLocation
@@ -223,6 +250,12 @@ export struct TimetableImportSheet {
     if (kind === 'end') {
       return this.mapEnd;
     }
+    if (kind === 'startPeriod') {
+      return this.mapStartPeriod;
+    }
+    if (kind === 'endPeriod') {
+      return this.mapEndPeriod;
+    }
     if (kind === 'weeks') {
       return this.mapWeeks;
     }
@@ -241,6 +274,10 @@ export struct TimetableImportSheet {
       this.mapStart = index;
     } else if (kind === 'end') {
       this.mapEnd = index;
+    } else if (kind === 'startPeriod') {
+      this.mapStartPeriod = index;
+    } else if (kind === 'endPeriod') {
+      this.mapEndPeriod = index;
     } else if (kind === 'weeks') {
       this.mapWeeks = index;
     } else if (kind === 'teacher') {
@@ -251,9 +288,17 @@ export struct TimetableImportSheet {
     this.rebuildCsvDraft();
   }
 
+  private hasTimePair(): boolean {
+    return this.mapStart >= 0 && this.mapEnd >= 0;
+  }
+
+  private hasPeriodPair(): boolean {
+    return this.mapStartPeriod >= 0 && this.mapEndPeriod >= 0;
+  }
+
   private allRequiredMapped(): boolean {
-    return this.mapName >= 0 && this.mapDay >= 0 && this.mapStart >= 0 &&
-      this.mapEnd >= 0 && this.mapWeeks >= 0;
+    return this.mapName >= 0 && this.mapDay >= 0 && this.mapWeeks >= 0 &&
+      (this.hasTimePair() || this.hasPeriodPair());
   }
 
   private rebuildCsvDraft(): void {
@@ -262,11 +307,11 @@ export struct TimetableImportSheet {
     }
     if (!this.allRequiredMapped()) {
       this.draft = undefined;
-      this.issuesText = '表头没有全部识别，请在下面手动选择列';
+      this.issuesText = '表头没有全部识别：需要课程名、星期、周次，以及开始/结束时间或开始/结束节次';
       return;
     }
     const parsed: CsvCourseParseResult = buildCsvCourses(this.csvRows, this.currentMap(),
-      this.csvDataStartRow);
+      this.csvDataStartRow, this.periodModel);
     if (parsed.issues.length > 0) {
       const messages: string[] = [];
       for (let i = 0; i < parsed.issues.length && i < 3; i++) {
@@ -294,6 +339,11 @@ export struct TimetableImportSheet {
       anchorWeek: week,
       courses: parsed.courses
     };
+    // 用节次导入且当前还没有作息时，把换算用的作息一起存下来，
+    // 保证课表行和提醒时间一致；已有作息则沿用。
+    if (!this.hasTimePair() && this.hasPeriodPair() && !this.hasStoredSchedule) {
+      next.schedule = this.periodModel.toStored();
+    }
     this.draft = next;
     this.issuesText = '';
   }
@@ -688,7 +738,7 @@ export struct TimetableImportSheet {
           .fontSize(11)
           .fontColor(Theme.sub(this.uiMode))
           .width(62)
-        TextInput({ text: this.anchorWeekText, placeholder: '1' })
+        TextInput({ text: this.anchorWeekText, placeholder: '例如：13' })
           .type(InputType.Number)
           .onChange((value: string) => {
             this.anchorWeekText = value;
@@ -719,8 +769,14 @@ export struct TimetableImportSheet {
         }
         this.MapRow('课程名称', 'name', false)
         this.MapRow('星期', 'day', false)
-        this.MapRow('开始时间', 'start', false)
-        this.MapRow('结束时间', 'end', false)
+        Text('时间列和节次列二选一；教务系统常导出“开始节次/结束节次”')
+          .fontSize(9)
+          .fontColor(Theme.sub(this.uiMode))
+          .width('100%')
+        this.MapRow('开始时间', 'start', true)
+        this.MapRow('结束时间', 'end', true)
+        this.MapRow('开始节次', 'startPeriod', true)
+        this.MapRow('结束节次', 'endPeriod', true)
         this.MapRow('周次', 'weeks', false)
         this.MapRow('教室', 'location', true)
         this.MapRow('老师', 'teacher', true)
@@ -743,6 +799,15 @@ export struct TimetableImportSheet {
           .onClick(() => {
             this.showMapping = true;
           })
+      }
+
+      if (!this.hasTimePair() && this.hasPeriodPair() && !this.hasStoredSchedule) {
+        Text('当前还没有作息，已用默认 45 分钟/10 分钟课间换算节次；先在课表页右上角「作息」设好再导入会更准确。')
+          .fontSize(10)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(Theme.alert(this.uiMode))
+          .maxLines(3)
+          .width('100%')
       }
 
       Text('CSV 不含作息；导入后可在课表页右上角「作息」调整节次。')

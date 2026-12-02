@@ -905,29 +905,55 @@ export struct TimetableView {
     }
     this.importingTimetable = true;
     try {
-      const result = await getAppServices().timetableService.saveTimetable(draft);
-      if (!result.success) {
-        // 保存失败时保留弹层和用户粘贴的内容，方便修改后重试
-        this.getUIContext().getPromptAction().showToast({
-          message: result.error === undefined ? '导入失败' : result.error.message
+      const existing = await getAppServices().timetableService.getTimetable();
+      if (existing.success && existing.data !== undefined) {
+        const count: number = existing.data.courses.length;
+        const confirmed: boolean = await new Promise<boolean>((resolve: (value: boolean) => void) => {
+          this.getUIContext().getPromptAction().showDialog({
+            title: '覆盖当前课程表？',
+            message: `当前课程表有 ${count} 门课。导入会替换它，并清理旧课表生成的未来上课提醒；` +
+              '已触发/已完成的提醒保留。',
+            buttons: [
+              { text: '取消', color: $r('app.color.text_secondary') },
+              { text: '覆盖导入', color: $r('app.color.detail_ink') }
+            ]
+          }).then((res: promptAction.ShowDialogSuccessResponse) => {
+            resolve(res.index === 1);
+          }).catch(() => {
+            resolve(false);
+          });
         });
-        return;
+        if (!confirmed) {
+          return;
+        }
       }
-      this.showImport = false;
-      RefreshSignal.bump();
-      this.selectedWeek = 1;
-      await this.loadTimetable();
-      const reminders = result.data === undefined ? undefined : result.data.reminders;
-      const created: number = reminders === undefined ? 0 : reminders.createdCount;
-      const failed: number = reminders === undefined ? 0 : reminders.failedCount;
-      this.getUIContext().getPromptAction().showToast({
-        message: failed > 0
-          ? `已导入，生成 ${created} 条上课提醒，${failed} 条失败`
-          : `已导入，生成 ${created} 条上课提醒`
-      });
+      await this.performImport(draft);
     } finally {
       this.importingTimetable = false;
     }
+  }
+
+  private async performImport(draft: TimetableDraft): Promise<void> {
+    const result = await getAppServices().timetableService.saveTimetable(draft);
+    if (!result.success) {
+      // 保存失败时保留弹层和用户选择的内容，方便修改后重试
+      this.getUIContext().getPromptAction().showToast({
+        message: result.error === undefined ? '导入失败' : result.error.message
+      });
+      return;
+    }
+    this.showImport = false;
+    RefreshSignal.bump();
+    this.selectedWeek = 1;
+    await this.loadTimetable();
+    const reminders = result.data === undefined ? undefined : result.data.reminders;
+    const created: number = reminders === undefined ? 0 : reminders.createdCount;
+    const failed: number = reminders === undefined ? 0 : reminders.failedCount;
+    this.getUIContext().getPromptAction().showToast({
+      message: failed > 0
+        ? `已导入，生成 ${created} 条上课提醒，${failed} 条失败`
+        : `已导入，生成 ${created} 条上课提醒`
+    });
   }
 
   private scrollToFirstCourse(): void {

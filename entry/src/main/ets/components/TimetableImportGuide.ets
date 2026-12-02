@@ -3,23 +3,22 @@ import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
 
 /**
- * 课程表 JSON 导入教程。
- *
- * 默认只显示最短示例；字段说明、作息、导入行为、常见错误都折叠起来，
- * 避免一打开就是一大段文字。需要时再展开。
+ * 课程表导入教程：JSON / CSV 两种格式各自的字段、示例和获取文件步骤。
+ * 入口与按钮名称按应用实际界面写，避免教程和界面不一致。
  */
 @Component
 export struct TimetableImportGuide {
+  format: string = 'json';
   onUseSample: () => void = () => {};
   onClose: () => void = () => {};
   @StorageLink('uiMode') uiMode: string = UiMode.JOURNAL;
-  @State showFull: boolean = false;
+  @State showExampleFull: boolean = false;
   @State showFields: boolean = false;
-  @State showSchedule: boolean = false;
+  @State showHowTo: boolean = false;
   @State showAfter: boolean = false;
   @State showErrors: boolean = false;
 
-  private minimalExample(): string {
+  private minimalJson(): string {
     return `{
   "semesterName": "2026 秋季",
   "anchorDate": "2026-09-07",
@@ -34,7 +33,7 @@ export struct TimetableImportGuide {
 }`;
   }
 
-  private fullExample(): string {
+  private fullJson(): string {
     return `{
   "semesterName": "2026-2027 学年第一学期",
   "anchorDate": "2026-09-07",
@@ -60,6 +59,12 @@ export struct TimetableImportGuide {
 }`;
   }
 
+  private csvExample(): string {
+    return `课程名称,星期,开始时间,结束时间,周次,教室,老师
+高等数学,周一,08:00,09:40,1-8周,教三-401,张老师
+大学英语,周三,10:00,11:40,1-16单周,外语楼-203,李老师`;
+  }
+
   @Builder
   Body(text: string) {
     Text(text)
@@ -76,7 +81,7 @@ export struct TimetableImportGuide {
         .fontSize(11)
         .fontWeight(FontWeight.Bold)
         .fontColor(Theme.text(this.uiMode))
-        .width(108)
+        .width(112)
       Text(desc)
         .fontSize(11)
         .lineHeight(18)
@@ -93,8 +98,8 @@ export struct TimetableImportGuide {
     if (kind === 'fields') {
       return this.showFields;
     }
-    if (kind === 'schedule') {
-      return this.showSchedule;
+    if (kind === 'howto') {
+      return this.showHowTo;
     }
     if (kind === 'after') {
       return this.showAfter;
@@ -105,8 +110,8 @@ export struct TimetableImportGuide {
   private toggle(kind: string): void {
     if (kind === 'fields') {
       this.showFields = !this.showFields;
-    } else if (kind === 'schedule') {
-      this.showSchedule = !this.showSchedule;
+    } else if (kind === 'howto') {
+      this.showHowTo = !this.showHowTo;
     } else if (kind === 'after') {
       this.showAfter = !this.showAfter;
     } else {
@@ -114,7 +119,6 @@ export struct TimetableImportGuide {
     }
   }
 
-  /** 折叠标题直接读 this，展开状态不会因为 @Builder 按值传参而停在旧文案 */
   @Builder
   ToggleRow(label: string, kind: string) {
     Row() {
@@ -164,7 +168,7 @@ export struct TimetableImportGuide {
 
       Column() {
         Row() {
-          Text('导入教程')
+          Text(this.format === 'csv' ? 'CSV 导入教程' : 'JSON 导入教程')
             .fontSize(15)
             .fontWeight(900)
             .fontColor(Theme.text(this.uiMode))
@@ -186,34 +190,57 @@ export struct TimetableImportGuide {
 
         Scroll() {
           Column() {
-            this.Body('整份课表是一个 JSON 对象。最少只需要学期、锚点日期和课程；下面是最短示例。')
+            this.Body('入口：底部「日程」→ 顶部切到「课表」→ 右上角「导入」→ 选择「' +
+              (this.format === 'csv' ? 'CSV 文件' : 'JSON 文件') + '」。')
 
-            Row({ space: 8 }) {
-              Text('最小示例')
+            if (this.format === 'csv') {
+              this.Body('第一种：直接用教务导出的表格。\n' +
+                '在电脑的 Excel / WPS 里打开教务导出的课程表，整理成“一行一门课”，表头包含课程名、星期、开始时间、结束时间、周次；' +
+                '然后「文件 → 另存为 → CSV UTF-8（逗号分隔）」。把文件发到手机，再按上面的入口导入。\n' +
+                '如果只有「CSV（逗号分隔）」也可以，应用会尝试按 GBK/UTF-8 读取。')
+              this.Body('第二种：没有表格时，按下面的列名新建一个 CSV。')
+              Text('示例 CSV（长按下面这段可复制）')
                 .fontSize(11)
                 .fontWeight(900)
                 .fontColor(Theme.text(this.uiMode))
-                .layoutWeight(1)
-              Text(this.showFull ? '收起完整示例' : '看完整示例')
-                .fontSize(11)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(Theme.accent(this.uiMode))
-                .decoration({ type: TextDecorationType.Underline })
-                .height(32)
-                .padding({ left: 4, right: 4 })
-                .textAlign(TextAlign.Center)
-                .onClick(() => {
-                  this.showFull = !this.showFull;
-                })
+                .width('100%')
+                .margin({ top: 10, bottom: 6 })
+              this.CodeBlock(this.csvExample())
+            } else {
+              this.Body('本应用不直接登录教务系统。JSON 文件需要按下面结构整理；可以先点底部的「填入示例并预览」，再按同样的结构改成自己的课程。')
+              Row({ space: 8 }) {
+                Text('最小示例')
+                  .fontSize(11)
+                  .fontWeight(900)
+                  .fontColor(Theme.text(this.uiMode))
+                  .layoutWeight(1)
+                Text(this.showExampleFull ? '收起完整示例' : '看完整示例')
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(Theme.accent(this.uiMode))
+                  .decoration({ type: TextDecorationType.Underline })
+                  .height(32)
+                  .padding({ left: 4, right: 4 })
+                  .textAlign(TextAlign.Center)
+                  .onClick(() => {
+                    this.showExampleFull = !this.showExampleFull;
+                  })
+              }
+              .width('100%')
+              .margin({ top: 10, bottom: 6 })
+              .alignItems(VerticalAlign.Center)
+              this.CodeBlock(this.showExampleFull ? this.fullJson() : this.minimalJson())
             }
-            .width('100%')
-            .margin({ top: 10, bottom: 6 })
-            .alignItems(VerticalAlign.Center)
 
-            this.CodeBlock(this.showFull ? this.fullExample() : this.minimalExample())
-
-            this.ToggleRow('字段说明', 'fields')
-            if (this.showFields) {
+            this.ToggleRow(this.format === 'csv' ? '列名与格式' : '字段说明', 'fields')
+            if (this.format === 'csv') {
+              this.FieldRow('课程名称', '必填。表头也可以叫 课程名 / 课程 / 名称')
+              this.FieldRow('星期', '必填。1–7 或 周一…周日 / 星期一…星期日')
+              this.FieldRow('开始时间 / 结束时间', '必填。HH:mm，例如 08:00；结束必须晚于开始')
+              this.FieldRow('周次', '必填。1-16、1,3,5、1-16单周、1-16周 都支持')
+              this.FieldRow('教室 / 老师', '选填。表头叫 上课地点 / 教室 / 地点、任课教师 / 教师 / 老师')
+              this.FieldRow('表头识别不了', '导入页会显示列映射，手动把每一列指到对应字段')
+            } else {
               this.FieldRow('semesterName', '学期名称，字符串，必填')
               this.FieldRow('anchorDate', '锚点日期，YYYY-MM-DD，必填')
               this.FieldRow('anchorWeek', '这个日期是第几周，整数，必填')
@@ -223,31 +250,29 @@ export struct TimetableImportGuide {
               this.FieldRow('startTime / endTime', 'HH:mm，结束必须晚于开始')
               this.FieldRow('weeks', '周次数组，例如 [1,2,3,4]；从 1 开始')
               this.FieldRow('teacher / location', '选填；教室会拼进提醒内容')
-            }
-
-            this.ToggleRow('作息字段（可选）', 'schedule')
-            if (this.showSchedule) {
-              this.Body('不传 schedule 就沿用上一次导入的作息；传了 firstStart、duration、breakMinutes 三项必须有。导入后也可以在课表页的「作息」里继续调。')
-              this.FieldRow('firstStart', '第一节开始时间，HH:mm')
-              this.FieldRow('duration', '每节时长（分钟），1–720')
-              this.FieldRow('breakMinutes', '课间（分钟），0–240')
-              this.FieldRow('lunchStart / lunchEnd', '午休窗口，可省略')
-              this.FieldRow('dinnerStart / dinnerEnd', '晚餐窗口，可省略')
+              this.FieldRow('schedule', '可选；firstStart、duration、breakMinutes')
             }
 
             this.ToggleRow('导入后会怎样', 'after')
             if (this.showAfter) {
-              this.Body('· 替换整张课表；旧课表生成的未来上课提醒会清理，已触发/已完成的保留。\n' +
-                '· 生成本周和下周的提醒；课程时间就是提醒时间。\n' +
-                '· 作息只决定课表的行；勾选「同时按新作息重排课程时间」才会改课程的真实时间。')
+              this.Body('· 导入前会先预览；确认后才会替换当前课程表。\n' +
+                '· 旧课表生成的未来上课提醒会清理，已触发/已完成的保留。\n' +
+                '· 会生成本周和下周的提醒；课程时间就是提醒时间。\n' +
+                '· 导入后可以在课表里点课程修改/删除，也可以用右上角「作息」调整节次。' +
+                (this.format === 'csv' ? '\n· CSV 没有学期和当前周，导入页会让你填一个“本周第几周”。' : ''))
             }
 
             this.ToggleRow('常见错误', 'errors')
             if (this.showErrors) {
-              this.Body('· JSON 引号、逗号不合法：先在编辑器里检查语法。\n' +
-                '· dayOfWeek 不在 1–7、时间不是 HH:mm、weeks 为空。\n' +
-                '· 每节时长超出 1–720、课间超出 0–240。\n' +
-                '· 教务系统导出的是表格/CSV：需要先转成上面的 JSON 结构。')
+              this.Body(this.format === 'csv'
+                ? '· 表头没对上：用导入页的列映射手动指定。\n' +
+                  '· 星期不是 1–7/周一…周日，或时间不是 HH:mm。\n' +
+                  '· 合并单元格、多个 sheet、两行表头：先在 Excel 里整理成一行一门课。\n' +
+                  '· 周次为空或格式不正确。\n' +
+                  '· 中文乱码：优先另存为 CSV UTF-8。'
+                : '· JSON 引号、逗号不合法。\n' +
+                  '· dayOfWeek 不在 1–7、时间不是 HH:mm、weeks 为空。\n' +
+                  '· 每节时长超出 1–720、课间超出 0–240。')
             }
           }
           .width('100%')
@@ -259,18 +284,20 @@ export struct TimetableImportGuide {
         .width('100%')
 
         Row({ space: 12 }) {
-          Text('填入示例并预览')
-            .fontSize(12)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(Theme.ink(this.uiMode))
-            .height(StyleConstants.TOUCH_TARGET_MIN)
-            .padding({ left: 10, right: 10 })
-            .textAlign(TextAlign.Center)
-            .border({ width: 1, color: Theme.rule(this.uiMode) })
-            .borderRadius({ topLeft: 0, topRight: 8, bottomLeft: 0, bottomRight: 8 })
-            .onClick(() => {
-              this.onUseSample();
-            })
+          if (this.format === 'json') {
+            Text('填入示例并预览')
+              .fontSize(12)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(Theme.ink(this.uiMode))
+              .height(StyleConstants.TOUCH_TARGET_MIN)
+              .padding({ left: 10, right: 10 })
+              .textAlign(TextAlign.Center)
+              .border({ width: 1, color: Theme.rule(this.uiMode) })
+              .borderRadius({ topLeft: 0, topRight: 8, bottomLeft: 0, bottomRight: 8 })
+              .onClick(() => {
+                this.onUseSample();
+              })
+          }
           Blank()
           Text('关闭')
             .fontSize(13)
@@ -288,7 +315,7 @@ export struct TimetableImportGuide {
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')
-      .height('78%')
+      .height('80%')
       .padding(StyleConstants.SPACE_LG)
       .backgroundColor(Theme.surface(this.uiMode))
       .borderRadius({ topLeft: 0, topRight: StyleConstants.RADIUS_LG, bottomLeft: 0, bottomRight: 0 })

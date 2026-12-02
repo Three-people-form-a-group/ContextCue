@@ -27,6 +27,8 @@ export struct ScheduleCalibratorSheet {
   @State overrides: ScheduleOverride[] = [];
   @State locked: number[] = [];
   @State shiftCourses: boolean = false;
+  /** 当前选中的预设；手动改数值后清空 */
+  @State templateKind: string = '';
   @StorageLink('uiMode') uiMode: string = UiMode.JOURNAL;
 
   aboutToAppear(): void {
@@ -48,8 +50,56 @@ export struct ScheduleCalibratorSheet {
       this.dinnerEnd = raw['dinnerEnd'] as string;
       this.overrides = raw['overrides'] === undefined ? [] : raw['overrides'] as ScheduleOverride[];
       this.locked = raw['locked'] === undefined ? [] : raw['locked'] as number[];
+      this.templateKind = '';
     } catch (_) {
     }
+  }
+
+  private clockValue(kind: string): string {
+    if (kind === 'first') {
+      return this.firstStart;
+    }
+    if (kind === 'lunchStart') {
+      return this.lunchStart;
+    }
+    if (kind === 'lunchEnd') {
+      return this.lunchEnd;
+    }
+    if (kind === 'dinnerStart') {
+      return this.dinnerStart;
+    }
+    if (kind === 'dinnerEnd') {
+      return this.dinnerEnd;
+    }
+    return '';
+  }
+
+  private setClock(kind: string, value: string): void {
+    if (kind === 'first') {
+      this.firstStart = value;
+    } else if (kind === 'lunchStart') {
+      this.lunchStart = value;
+    } else if (kind === 'lunchEnd') {
+      this.lunchEnd = value;
+    } else if (kind === 'dinnerStart') {
+      this.dinnerStart = value;
+    } else if (kind === 'dinnerEnd') {
+      this.dinnerEnd = value;
+    }
+    this.templateKind = '';
+  }
+
+  private numberValue(kind: string): number {
+    return kind === 'duration' ? this.duration : this.breakMinutes;
+  }
+
+  private setNumber(kind: string, value: number): void {
+    if (kind === 'duration') {
+      this.duration = value;
+    } else {
+      this.breakMinutes = value;
+    }
+    this.templateKind = '';
   }
 
   private modelNow(): ScheduleModel {
@@ -61,7 +111,9 @@ export struct ScheduleCalibratorSheet {
   private applyTemplate(kind: string): void {
     const t: ScheduleModel = kind === 'block' ? ScheduleModel.block()
       : kind === 'early' ? ScheduleModel.early()
-        : kind === 'shortLunch' ? ScheduleModel.shortLunch() : ScheduleModel.regular();
+        : kind === 'late' ? ScheduleModel.late()
+          : kind === 'longLunch' ? ScheduleModel.longLunch()
+            : kind === 'shortLunch' ? ScheduleModel.shortLunch() : ScheduleModel.regular();
     this.firstStart = t.firstStart;
     this.duration = t.duration;
     this.breakMinutes = t.breakMinutes;
@@ -71,6 +123,8 @@ export struct ScheduleCalibratorSheet {
     this.dinnerEnd = t.dinnerEnd;
     this.overrides = [];
     this.locked = [];
+    this.templateKind = kind;
+    // 预设改的是整份作息，清掉单节覆盖后预览会立即重排
   }
 
   private pickClock(current: string, onPick: (value: string) => void): void {
@@ -149,25 +203,31 @@ export struct ScheduleCalibratorSheet {
     Text(label)
       .fontSize(11)
       .fontWeight(FontWeight.Bold)
-      .fontColor(Theme.text(this.uiMode))
+      .fontColor(this.templateKind === kind ? $r('app.color.archive_paper') : Theme.text(this.uiMode))
       .height(30)
       .padding({ left: 10, right: 10 })
       .textAlign(TextAlign.Center)
-      .border({ width: 1, color: Theme.rule(this.uiMode) })
+      .border({
+        width: this.templateKind === kind ? 0 : 1,
+        color: Theme.rule(this.uiMode)
+      })
+      .backgroundColor(this.templateKind === kind ? $r('app.color.archive_ink') : Color.Transparent)
       .borderRadius({ topLeft: 0, topRight: 7, bottomLeft: 0, bottomRight: 7 })
+      .margin({ right: 6, bottom: 6 })
       .onClick(() => {
         this.applyTemplate(kind);
       })
   }
 
+  /** 数值直接读 this.*，避免 @Builder 按值传参导致预设切换后不刷新 */
   @Builder
-  ClockRow(label: string, value: string, onPick: (value: string) => void) {
+  ClockRow(label: string, kind: string) {
     Row({ space: 8 }) {
       Text(label)
         .fontSize(11)
         .fontColor(Theme.sub(this.uiMode))
         .width(70)
-      Text(value)
+      Text(this.clockValue(kind))
         .fontSize(14)
         .fontWeight(900)
         .fontColor(Theme.text(this.uiMode))
@@ -182,13 +242,14 @@ export struct ScheduleCalibratorSheet {
     .alignItems(VerticalAlign.Center)
     .border({ width: { bottom: StyleConstants.HAIRLINE_HEIGHT }, color: Theme.rule(this.uiMode) })
     .onClick(() => {
-      this.pickClock(value, onPick);
+      this.pickClock(this.clockValue(kind), (value: string) => {
+        this.setClock(kind, value);
+      });
     })
   }
 
   @Builder
-  NumberRow(label: string, value: number, min: number, max: number, step: number,
-    onChange: (value: number) => void) {
+  NumberRow(label: string, kind: string, min: number, max: number, step: number) {
     Row({ space: 8 }) {
       Text(label)
         .fontSize(11)
@@ -202,9 +263,9 @@ export struct ScheduleCalibratorSheet {
         .height(32)
         .textAlign(TextAlign.Center)
         .onClick(() => {
-          onChange(Math.max(min, value - step));
+          this.setNumber(kind, Math.max(min, this.numberValue(kind) - step));
         })
-      Text(`${value}`)
+      Text(`${this.numberValue(kind)}`)
         .fontSize(14)
         .fontWeight(900)
         .fontColor(Theme.text(this.uiMode))
@@ -217,7 +278,7 @@ export struct ScheduleCalibratorSheet {
         .height(32)
         .textAlign(TextAlign.Center)
         .onClick(() => {
-          onChange(Math.min(max, value + step));
+          this.setNumber(kind, Math.min(max, this.numberValue(kind) + step));
         })
     }
     .width('100%')
@@ -271,40 +332,28 @@ export struct ScheduleCalibratorSheet {
 
         Scroll() {
           Column({ space: 10 }) {
-            Text('作息只决定课表的行和午休/晚餐留白，不改变提醒时间。')
+            Text('作息决定课表的节次网格；勾选下面的选项会把课程时间重排到新网格，并重新生成上课提醒。')
               .fontSize(10)
               .fontColor(Theme.sub(this.uiMode))
               .width('100%')
 
-            Row({ space: 6 }) {
+            Flex({ wrap: FlexWrap.Wrap }) {
               this.TemplateChip('常规', 'regular')
               this.TemplateChip('大节', 'block')
               this.TemplateChip('早课', 'early')
+              this.TemplateChip('晚课', 'late')
+              this.TemplateChip('长午休', 'longLunch')
               this.TemplateChip('短午休', 'shortLunch')
             }
             .width('100%')
 
-            this.ClockRow('第一节开始', this.firstStart, (v: string) => {
-              this.firstStart = v;
-            })
-            this.NumberRow('每节时长', this.duration, 30, 120, 5, (v: number) => {
-              this.duration = v;
-            })
-            this.NumberRow('课间', this.breakMinutes, 0, 30, 5, (v: number) => {
-              this.breakMinutes = v;
-            })
-            this.ClockRow('午休开始', this.lunchStart, (v: string) => {
-              this.lunchStart = v;
-            })
-            this.ClockRow('午休结束', this.lunchEnd, (v: string) => {
-              this.lunchEnd = v;
-            })
-            this.ClockRow('晚餐开始', this.dinnerStart, (v: string) => {
-              this.dinnerStart = v;
-            })
-            this.ClockRow('晚餐结束', this.dinnerEnd, (v: string) => {
-              this.dinnerEnd = v;
-            })
+            this.ClockRow('第一节开始', 'first')
+            this.NumberRow('每节时长', 'duration', 30, 120, 5)
+            this.NumberRow('课间', 'break', 0, 30, 5)
+            this.ClockRow('午休开始', 'lunchStart')
+            this.ClockRow('午休结束', 'lunchEnd')
+            this.ClockRow('晚餐开始', 'dinnerStart')
+            this.ClockRow('晚餐结束', 'dinnerEnd')
 
             Text('节次预览（点一行改单节时间，右侧锁定不参与平移）')
               .fontSize(10)
@@ -355,7 +404,7 @@ export struct ScheduleCalibratorSheet {
               Checkbox({ name: 'shift' }).select(this.shiftCourses).onChange((value: boolean) => {
                 this.shiftCourses = value;
               })
-              Text('同时按新作息平移课程（会重新生成上课提醒）')
+              Text('同时按新作息重排课程时间（会重新生成上课提醒）')
                 .fontSize(11)
                 .fontColor(Theme.text(this.uiMode))
                 .layoutWeight(1)

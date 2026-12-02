@@ -691,35 +691,71 @@ export struct TimetableView {
     });
   }
 
-  /** 应用作息：先记下新的作息；勾了「同时平移」就按第一节的偏移整体移动课程 */
+  /** 应用作息：先记下新的作息；勾了「同时按新作息重排」就把课程时间映射到新的节次网格 */
   private async applySchedule(model: ScheduleModel, shiftCourses: boolean): Promise<void> {
     this.showCalibrator = false;
     const previous: ScheduleModel | undefined = this.scheduleModel;
     this.scheduleModel = model;
     let courses: TimetableCourse[] = this.courses;
     if (shiftCourses && previous !== undefined) {
-      const delta: number = minutesOfHm(model.firstStart) - minutesOfHm(previous.firstStart);
-      if (delta !== 0) {
-        courses = this.shiftCourses(delta, model);
-      }
+      courses = this.remapCourses(previous, model);
     }
     this.courses = courses;
     this.rebuildPeriods();
     await this.persist(courses);
   }
 
-  /** 按分钟偏移移动课程；开始时间落在锁定节次的课程不动 */
-  private shiftCourses(delta: number, model: ScheduleModel): TimetableCourse[] {
+  /**
+   * 按新作息的节次网格重排课程：
+   *   1. 用旧作息找到课程开始的节次；
+   *   2. 用新作息该节的时长，按原课程分钟数换算出它应覆盖几个新节次；
+   *   3. 起点落在新节次开始，终点落在覆盖的最后一节结束。
+   * 这样每节时长从 45 改 40/90 时，课程块和提醒时间会真正跟着变。
+   * 未落在任何节次（早于第一节/课间空档）的课程按第一节偏移平移；锁定节次保持原样。
+   */
+  private remapCourses(previous: ScheduleModel, next: ScheduleModel): TimetableCourse[] {
     const out: TimetableCourse[] = [];
+    const delta: number = minutesOfHm(next.firstStart) - minutesOfHm(previous.firstStart);
+    const nextRows: PeriodRow[] = next.periods();
     for (let i = 0; i < this.courses.length; i++) {
       const c: TimetableCourse = this.courses[i];
-      const idx: number = model.periodIndexAt(minutesOfHm(c.startTime));
-      if (idx > 0 && model.isLocked(idx)) {
+      const startMin: number = minutesOfHm(c.startTime);
+      const endMin: number = minutesOfHm(c.endTime);
+      const startIdx: number = previous.periodIndexAt(startMin);
+      if (startIdx <= 0 || nextRows.length === 0) {
+        out.push(new TimetableCourse(c.id, c.name, c.teacher, c.location, c.dayOfWeek,
+          this.shiftClock(c.startTime, delta), this.shiftClock(c.endTime, delta), c.weeks, c.tone));
+        continue;
+      }
+      if (next.isLocked(startIdx)) {
         out.push(c);
         continue;
       }
+      let startRow: PeriodRow | undefined = undefined;
+      for (let r = 0; r < nextRows.length; r++) {
+        if (nextRows[r].index === startIdx) {
+          startRow = nextRows[r];
+          break;
+        }
+      }
+      if (startRow === undefined) {
+        out.push(c);
+        continue;
+      }
+      const periodMinutes: number = Math.max(1, startRow.endMinutes - startRow.startMinutes);
+      // 原课程覆盖几个新节次：2.5 节按 2 节算，避免 100 分钟课被拉到 3 个 40 分钟节次
+      const periodCount: number = Math.max(1,
+        Math.floor((endMin - startMin) / periodMinutes + 0.25));
+      const targetIndex: number = startIdx + periodCount - 1;
+      let endRow: PeriodRow = nextRows[nextRows.length - 1];
+      for (let r = 0; r < nextRows.length; r++) {
+        if (nextRows[r].index === targetIndex) {
+          endRow = nextRows[r];
+          break;
+        }
+      }
       out.push(new TimetableCourse(c.id, c.name, c.teacher, c.location, c.dayOfWeek,
-        this.shiftClock(c.startTime, delta), this.shiftClock(c.endTime, delta), c.weeks, c.tone));
+        startRow.start, endRow.end, c.weeks, c.tone));
     }
     return out;
   }

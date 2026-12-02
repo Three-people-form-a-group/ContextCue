@@ -39,6 +39,8 @@ export struct TimetableImportSheet {
 
   private sampleJson(): string {
     return `{"semesterName":"2026-2027 学年第一学期","anchorDate":"${this.todayIso()}","anchorWeek":1,` +
+      `"schedule":{"firstStart":"08:00","duration":45,"breakMinutes":10,` +
+      `"lunchStart":"12:00","lunchEnd":"14:00","dinnerStart":"17:30","dinnerEnd":"18:30"},` +
       `"courses":[` +
       `{"name":"高等数学","teacher":"张老师","location":"教三-401","dayOfWeek":1,"startTime":"08:00","endTime":"09:40","weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},` +
       `{"name":"大学英语","location":"外语楼-203","dayOfWeek":1,"startTime":"10:00","endTime":"11:40","weeks":[1,2,3,4,5,6,7,8]},` +

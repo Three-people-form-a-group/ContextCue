@@ -230,11 +230,6 @@ export struct ReminderDetailPage {
   ArticleHead() {
     Column({ space: StyleConstants.SPACE_SM }) {
       Row({ space: StyleConstants.SPACE_SM }) {
-        // 朱红套印标记（色块，不承载小字）
-        Column()
-          .width(3)
-          .height(14)
-          .backgroundColor(Theme.ink(this.uiMode))
         Text(isLocationOnly(this.card) ? '地点便笺' : '事项详情')
           .fontSize(StyleConstants.FONT_SECTION_INDEX)
           .fontWeight(FontWeight.Bold)

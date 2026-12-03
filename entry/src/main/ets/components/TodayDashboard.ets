@@ -234,6 +234,11 @@ export struct TodayDashboard {
     return n < 10 ? `0${n}` : `${n}`;
   }
 
+  /** 时间栏文案：纯地点提醒没有时间，写「到达时」而不是一条占位的横线 */
+  private timeCellText(item: Reminder): string {
+    return isLocationOnly(item) ? '到达时' : reminderTimeText(item);
+  }
+
   private allItems(): Reminder[] {
     return this.activeItems().concat(this.doneItems());
   }
@@ -579,9 +584,9 @@ export struct TodayDashboard {
     Column() {
     Row({ space: 12 }) {
       Column({ space: 1 }) {
-        Text(reminderTimeText(item))
+        Text(this.timeCellText(item))
           .fontFamily('serif')
-          .fontSize(16)
+          .fontSize(isLocationOnly(item) ? 12 : 16)
           .fontWeight(900)
           .fontColor(isCompleted(item)
             ? Theme.rule(this.uiMode)
@@ -661,9 +666,9 @@ export struct TodayDashboard {
             .borderRadius(3)
         }
         Blank()
-        Text(reminderTimeText(item))
+        Text(this.timeCellText(item))
           .fontFamily('serif')
-          .fontSize(14)
+          .fontSize(isLocationOnly(item) ? 12 : 14)
           .fontWeight(900)
           .fontColor(this.isDueOverdue(item)
             ? Theme.alert(this.uiMode)
@@ -1098,11 +1103,6 @@ export struct TodayDashboard {
   @Builder
   UntimedNode(item: Reminder) {
     Row({ space: StyleConstants.SPACE_MD }) {
-      Column()
-        .width(4)
-        .height(48)
-        .backgroundColor($r('app.color.accent_sage'))
-
       Column({ space: StyleConstants.SPACE_XS }) {
         Text(reminderPrimaryText(item))
           .fontSize(StyleConstants.FONT_BODY)
@@ -1158,10 +1158,6 @@ export struct TodayDashboard {
       if (this.untimedItems().length > 0) {
         Column() {
           Row({ space: StyleConstants.SPACE_SM }) {
-            Column()
-              .width(3)
-              .height(14)
-              .backgroundColor($r('app.color.accent_sage'))
             Text('地点便笺')
               .fontSize(StyleConstants.FONT_SECTION_INDEX)
               .fontWeight(FontWeight.Bold)

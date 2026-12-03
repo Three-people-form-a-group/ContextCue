@@ -696,10 +696,6 @@ export struct ReminderListPage {
   OverdueBlock() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
-        Column()
-          .width(3)
-          .height(18)
-          .backgroundColor(Theme.alert(this.uiMode))
         Text('逾期')
           .fontSize(24)
           .fontWeight(900)
@@ -779,8 +775,7 @@ export struct ReminderListPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 10, right: 4, top: 10, bottom: 8 })
-    .border({ width: { left: 3 }, color: Theme.alert(this.uiMode) })
+    .padding({ left: 4, right: 4, top: 10, bottom: 8 })
   }
 
   @Builder
@@ -804,10 +799,6 @@ export struct ReminderListPage {
   PausedBlock() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
-        Column()
-          .width(3)
-          .height(16)
-          .backgroundColor(Theme.rule(this.uiMode))
         Text('已暂停')
           .fontSize(20)
           .fontWeight(900)
@@ -872,8 +863,7 @@ export struct ReminderListPage {
         })
     }
     .width('100%')
-    .padding({ left: 10, right: 4, top: 8, bottom: 8 })
-    .border({ width: { left: 3 }, color: Theme.rule(this.uiMode) })
+    .padding({ left: 4, right: 4, top: 8, bottom: 8 })
     .alignItems(VerticalAlign.Center)
   }
 

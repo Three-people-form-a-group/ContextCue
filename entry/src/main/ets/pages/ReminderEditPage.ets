@@ -838,10 +838,6 @@ export struct ReminderEditPage {
   SectionHead(title: string, kind: string) {
     Column({ space: StyleConstants.SPACE_XS }) {
       Row({ space: StyleConstants.SPACE_SM }) {
-        Column()
-          .width(3)
-          .height(14)
-          .backgroundColor(this.sectionColor(kind))
         Text(title)
           .fontSize(StyleConstants.FONT_TITLE_LG)
           .fontWeight(900)

@@ -118,7 +118,6 @@ export struct ReminderCard {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .padding({ left: 10 })
-        .border({ width: { left: 1 }, color: Theme.rule(this.uiMode) })
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)

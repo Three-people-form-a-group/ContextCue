@@ -1,6 +1,7 @@
 import { StyleConstants } from '../common/StyleConstants';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
+import { RouterConstants, SceneManageNavParam } from '../common/RouterConstants';
 import { TopBar } from '../components/TopBar';
 import { getAppServices } from '../app/AppServiceRegistry';
 import { notificationManager } from '@kit.NotificationKit';
@@ -119,6 +120,8 @@ export struct SettingsPage {
   /** AI 配置弹层与当前是否已配置 */
   @State showAiConfig: boolean = false;
   @State aiConfigured: boolean = false;
+  /** 当前进程实际注入的是否为真实模型（Fake 样例不算） */
+  @State aiRunning: boolean = false;
   /** 定位权限/开关状态与已保存的场景数 */
   @State locationState: SceneLocationState = SceneLocationState.PERMISSION_DENIED;
   @State sceneCount: number = 0;
@@ -129,6 +132,7 @@ export struct SettingsPage {
     this.notificationEnabled = notificationManager.isNotificationEnabledSync();
     this.notifyOn = NotifyPref.enabled();
     this.aiConfigured = this.aiConfigExists();
+    this.aiRunning = this.aiRuntimeConfigured();
     this.refreshLocation();
   }
 
@@ -205,6 +209,14 @@ export struct SettingsPage {
     }
   }
 
+  private aiRuntimeConfigured(): boolean {
+    try {
+      return getAppServices().aiConfigured;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /** 开关切换：关掉时清掉已排期的系统提醒；打开时补排现有待办 */
   private async toggleNotify(on: boolean): Promise<void> {
     if (!on) {
@@ -261,6 +273,26 @@ export struct SettingsPage {
     await services.timetableService.ensureUpcomingReminders();
   }
 
+  /** 设置页的「系统通知」入口：未开启先尝试授权，已开启直接跳到系统通知设置 */
+  private async openNotificationSettingsPage(): Promise<void> {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    this.notificationEnabled = notificationManager.isNotificationEnabledSync();
+    if (this.notificationEnabled) {
+      try {
+        await notificationManager.openNotificationSettings(context);
+      } catch (_) {
+      }
+      return;
+    }
+    const enabled: boolean = await ensureNotificationEnabled(context);
+    this.notificationEnabled = notificationManager.isNotificationEnabledSync();
+    if (enabled) {
+      this.getUIContext().getPromptAction().showToast({ message: '已开启通知' });
+      return;
+    }
+    this.getUIContext().getPromptAction().showToast({ message: '请在系统设置中允许 ContextCue 的通知' });
+  }
+
   /** 打开系统通知授权；回到设置页时再同步一次状态 */
   private async askNotification(): Promise<void> {
     if (this.notificationEnabled) {
@@ -314,6 +346,7 @@ export struct SettingsPage {
     .onVisibleAreaChange([0.0, 1.0], (isVisible: boolean) => {
       if (isVisible) {
         this.refreshLocation();
+        this.notificationEnabled = notificationManager.isNotificationEnabledSync();
       }
     })
 
@@ -322,6 +355,7 @@ export struct SettingsPage {
           onClose: () => {
             this.showAiConfig = false;
             this.aiConfigured = this.aiConfigExists();
+            this.aiRunning = this.aiRuntimeConfigured();
           }
         })
       }
@@ -489,16 +523,37 @@ export struct SettingsPage {
         })
         .alignItems(VerticalAlign.Center)
 
-        if (this.notifyOn && !this.notificationEnabled) {
-          Text('点此允许系统通知 ›')
-            .fontSize(StyleConstants.FONT_SECTION_INDEX)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(Theme.alert(this.uiMode))
-            .height(StyleConstants.TOUCH_TARGET_MIN)
-            .onClick(() => {
-              this.askNotification();
-            })
+        Row({ space: StyleConstants.SPACE_MD }) {
+          Column({ space: 2 }) {
+            Text('系统通知')
+              .fontSize(StyleConstants.FONT_BODY)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Text(this.notificationEnabled
+              ? '已开启，点这里可调整横幅、声音等'
+              : '未开启：到点提醒不会弹出，点这里去开启')
+              .fontSize(StyleConstants.FONT_SECTION_INDEX)
+              .fontColor(this.notificationEnabled ? Theme.sub(this.uiMode) : Theme.alert(this.uiMode))
+              .maxLines(2)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Text(this.notificationEnabled ? '已开启' : '去开启 ›')
+            .fontSize(StyleConstants.FONT_BODY_SM)
+            .fontWeight(900)
+            .fontColor(this.notificationEnabled ? Theme.accent(this.uiMode) : Theme.alert(this.uiMode))
+            .maxLines(1)
         }
+        .width('100%')
+        .padding({
+          top: StyleConstants.SPACE_MD,
+          bottom: StyleConstants.SPACE_MD
+        })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.openNotificationSettingsPage();
+        })
         this.Rule()
         // 免打扰由系统统一管理，这里不再放一个不起作用的假设置
       }
@@ -552,12 +607,12 @@ export struct SettingsPage {
 
         Row({ space: StyleConstants.SPACE_MD }) {
           Column({ space: 2 }) {
-            Text('地点触发')
+            Text('地点管理')
               .fontSize(StyleConstants.FONT_BODY)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'))
             Text(this.sceneCount === 0
-              ? '还没有保存地点，可在编辑台用当前位置新增'
+              ? '提前用当前位置保存常去地点，新建提醒时直接选择'
               : `已保存 ${this.sceneCount} 个地点` +
                 (this.activeLocationCount > 0 ? `，同时激活 ${this.activeLocationCount} 条` : ''))
               .fontSize(StyleConstants.FONT_SECTION_INDEX)
@@ -567,10 +622,10 @@ export struct SettingsPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-          Text('到达时')
+          Text('去管理 ›')
             .fontSize(StyleConstants.FONT_BODY_SM)
             .fontWeight(900)
-            .fontColor($r('app.color.text_primary'))
+            .fontColor(Theme.accent(this.uiMode))
             .maxLines(1)
         }
         .width('100%')
@@ -579,6 +634,10 @@ export struct SettingsPage {
           bottom: StyleConstants.SPACE_MD
         })
         .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.pathStack.pushPathByName(RouterConstants.PAGE_SCENE_MANAGE,
+            new SceneManageNavParam('settings'));
+        })
 
         if (this.activeLocationCount >= 90) {
           Text('同时激活的地点提醒接近系统围栏上限（约 100 条），建议暂停不用的地点提醒。')
@@ -613,9 +672,11 @@ export struct SettingsPage {
               .fontSize(StyleConstants.FONT_BODY)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'))
-            Text(this.aiConfigured
-              ? '已配置真实模型，重启应用后生效'
-              : '未配置：解析使用内置示例，也可以手动填写')
+            Text(this.aiRunning
+              ? '已配置真实模型'
+              : this.aiConfigured
+                ? '已保存配置，重启应用后生效'
+                : '未配置：自然语言解析不可用，可手动填写')
               .fontSize(StyleConstants.FONT_SECTION_INDEX)
               .fontColor(Theme.sub(this.uiMode))
               .maxLines(2)

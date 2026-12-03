@@ -41,6 +41,8 @@ export struct ReminderEditPage {
   @State selectedTimeMs: number = 0;
   @State manualInput: string = '';
   @State saveError: string = '';
+  /** 内容区的就地校验提示，避免用户只看到底部的错误 */
+  @State contentError: string = '';
   /** 保存失败的错误码：决定是否给出“允许定位”这类动作 */
   @State saveErrorCode: string = '';
   /** 已保存但投递未生效时的非阻断提示 */
@@ -173,6 +175,14 @@ export struct ReminderEditPage {
       return getAppServices().sceneService;
     } catch (_) {
       return undefined;
+    }
+  }
+
+  private aiConfigured(): boolean {
+    try {
+      return getAppServices().aiConfigured;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -326,6 +336,12 @@ export struct ReminderEditPage {
     const text: string = this.nlText.trim();
     if (text === '') {
       this.nlMessage = '先输入一句话，例如“明天下午五点去图书馆还书”';
+      this.nlRetryable = false;
+      return;
+    }
+    if (!this.aiConfigured()) {
+      // 没配真实模型时不再用内置样例假装解析，直接告诉用户当前能力边界
+      this.nlMessage = '还没有配置 AI，自然语言解析不可用。请到 设置 → AI 与辅助 → AI 配置';
       this.nlRetryable = false;
       return;
     }
@@ -511,14 +527,19 @@ export struct ReminderEditPage {
     this.saveWarning = '';
     this.saveWarningCodes = [];
     this.saved = false;
+    this.contentError = '';
     if (content === '') {
+      this.contentError = '请填写提醒内容';
       this.saveError = '请填写提醒内容';
+      // 底部按钮离内容区很远，用 toast + 就地提示双重提醒
+      this.getUIContext().getPromptAction().showToast({ message: '请先填写提醒内容', duration: 3000 });
       return;
     }
     if (this.typeSel !== TriggerType.TIME && this.selectedSceneId === '') {
       this.saveError = this.sceneInput.trim() === ''
         ? '请选择一个地点，或用当前位置新增'
         : `「${this.sceneInput.trim()}」还没有保存为地点，可以点下面的“用当前位置新增”`;
+      this.getUIContext().getPromptAction().showToast({ message: this.saveError, duration: 3000 });
       return;
     }
     const input: CreateReminderInput = {
@@ -601,6 +622,28 @@ export struct ReminderEditPage {
       }
     }
     return false;
+  }
+
+  private hasTimeWarning(): boolean {
+    for (let i = 0; i < this.saveWarningCodes.length; i++) {
+      if (this.saveWarningCodes[i] === 'TIME_SCHEDULE_FAILED') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async openNotificationForSaved(): Promise<void> {
+    if (notificationManager.isNotificationEnabledSync()) {
+      reconcileOnAppForeground();
+      this.getUIContext().getPromptAction().showToast({ message: '通知已开启，正在恢复' });
+      return;
+    }
+    await this.ensureNotificationBeforeSave();
+    if (notificationManager.isNotificationEnabledSync()) {
+      reconcileOnAppForeground();
+      this.getUIContext().getPromptAction().showToast({ message: '通知已开启，正在恢复' });
+    }
   }
 
   /** 新建 / 更新统一走 ReminderService；id、状态与时间戳由服务生成或保留 */
@@ -795,10 +838,6 @@ export struct ReminderEditPage {
   SectionHead(title: string, kind: string) {
     Column({ space: StyleConstants.SPACE_XS }) {
       Row({ space: StyleConstants.SPACE_SM }) {
-        Column()
-          .width(3)
-          .height(14)
-          .backgroundColor(this.sectionColor(kind))
         Text(title)
           .fontSize(StyleConstants.FONT_TITLE_LG)
           .fontWeight(900)
@@ -939,6 +978,7 @@ export struct ReminderEditPage {
           .onChange((value: string) => {
             this.titleInput = value;
             this.saveError = '';
+            this.contentError = '';
           })
           .fontSize(StyleConstants.FONT_BODY + 2)
           .fontWeight(FontWeight.Regular)
@@ -954,7 +994,18 @@ export struct ReminderEditPage {
           .lineHeight(32)
           .height(this.inputHeight())
           .width('100%')
-          .border({ width: { bottom: 1 }, color: Theme.rule(this.uiMode) })
+          .border({
+            width: { bottom: this.contentError !== '' ? 2 : 1 },
+            color: this.contentError !== '' ? Theme.alert(this.uiMode) : Theme.rule(this.uiMode)
+          })
+        if (this.contentError !== '') {
+          Text(this.contentError)
+            .fontSize(StyleConstants.FONT_SECTION_INDEX)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Theme.alert(this.uiMode))
+            .width('100%')
+            .padding({ top: 2 })
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
@@ -1643,6 +1694,17 @@ export struct ReminderEditPage {
           .backgroundColor(Theme.subtleBg(this.uiMode))
           .border({ width: { left: 3 }, color: Theme.alert(this.uiMode) })
       }
+      if (this.saved && this.hasTimeWarning()) {
+        Text('去开通知设置 ›')
+          .fontSize(StyleConstants.FONT_SECTION_INDEX)
+          .fontWeight(900)
+          .fontColor(Theme.accent(this.uiMode))
+          .height(StyleConstants.TOUCH_TARGET_MIN)
+          .width('100%')
+          .onClick(() => {
+            this.openNotificationForSaved();
+          })
+      }
       if (this.saved && this.hasLocationWarning()) {
         // 地点 warning 的闭环入口：授权/开关恢复后立刻对账补注册围栏
         Text(this.locationWarningIsSwitchOff() ? '检查定位开关 ›' : '去开定位权限 ›')
@@ -1657,9 +1719,9 @@ export struct ReminderEditPage {
       }
       if (this.saveError !== '') {
         Text(this.saveError)
-          .fontSize(StyleConstants.FONT_SECTION_INDEX)
+          .fontSize(StyleConstants.FONT_BODY_SM)
           .fontWeight(FontWeight.Bold)
-          .fontColor(Theme.text(this.uiMode))
+          .fontColor(Theme.alert(this.uiMode))
           .maxLines(2)
           .width('100%')
       }

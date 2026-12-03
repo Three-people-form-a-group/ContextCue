@@ -691,35 +691,71 @@ export struct TimetableView {
     });
   }
 
-  /** 应用作息：先记下新的作息；勾了「同时平移」就按第一节的偏移整体移动课程 */
+  /** 应用作息：先记下新的作息；勾了「同时按新作息重排」就把课程时间映射到新的节次网格 */
   private async applySchedule(model: ScheduleModel, shiftCourses: boolean): Promise<void> {
     this.showCalibrator = false;
     const previous: ScheduleModel | undefined = this.scheduleModel;
     this.scheduleModel = model;
     let courses: TimetableCourse[] = this.courses;
     if (shiftCourses && previous !== undefined) {
-      const delta: number = minutesOfHm(model.firstStart) - minutesOfHm(previous.firstStart);
-      if (delta !== 0) {
-        courses = this.shiftCourses(delta, model);
-      }
+      courses = this.remapCourses(previous, model);
     }
     this.courses = courses;
     this.rebuildPeriods();
     await this.persist(courses);
   }
 
-  /** 按分钟偏移移动课程；开始时间落在锁定节次的课程不动 */
-  private shiftCourses(delta: number, model: ScheduleModel): TimetableCourse[] {
+  /**
+   * 按新作息的节次网格重排课程：
+   *   1. 用旧作息找到课程开始的节次；
+   *   2. 用新作息该节的时长，按原课程分钟数换算出它应覆盖几个新节次；
+   *   3. 起点落在新节次开始，终点落在覆盖的最后一节结束。
+   * 这样每节时长从 45 改 40/90 时，课程块和提醒时间会真正跟着变。
+   * 未落在任何节次（早于第一节/课间空档）的课程按第一节偏移平移；锁定节次保持原样。
+   */
+  private remapCourses(previous: ScheduleModel, next: ScheduleModel): TimetableCourse[] {
     const out: TimetableCourse[] = [];
+    const delta: number = minutesOfHm(next.firstStart) - minutesOfHm(previous.firstStart);
+    const nextRows: PeriodRow[] = next.periods();
     for (let i = 0; i < this.courses.length; i++) {
       const c: TimetableCourse = this.courses[i];
-      const idx: number = model.periodIndexAt(minutesOfHm(c.startTime));
-      if (idx > 0 && model.isLocked(idx)) {
+      const startMin: number = minutesOfHm(c.startTime);
+      const endMin: number = minutesOfHm(c.endTime);
+      const startIdx: number = previous.periodIndexAt(startMin);
+      if (startIdx <= 0 || nextRows.length === 0) {
+        out.push(new TimetableCourse(c.id, c.name, c.teacher, c.location, c.dayOfWeek,
+          this.shiftClock(c.startTime, delta), this.shiftClock(c.endTime, delta), c.weeks, c.tone));
+        continue;
+      }
+      if (next.isLocked(startIdx)) {
         out.push(c);
         continue;
       }
+      let startRow: PeriodRow | undefined = undefined;
+      for (let r = 0; r < nextRows.length; r++) {
+        if (nextRows[r].index === startIdx) {
+          startRow = nextRows[r];
+          break;
+        }
+      }
+      if (startRow === undefined) {
+        out.push(c);
+        continue;
+      }
+      const periodMinutes: number = Math.max(1, startRow.endMinutes - startRow.startMinutes);
+      // 原课程覆盖几个新节次：2.5 节按 2 节算，避免 100 分钟课被拉到 3 个 40 分钟节次
+      const periodCount: number = Math.max(1,
+        Math.floor((endMin - startMin) / periodMinutes + 0.25));
+      const targetIndex: number = startIdx + periodCount - 1;
+      let endRow: PeriodRow = nextRows[nextRows.length - 1];
+      for (let r = 0; r < nextRows.length; r++) {
+        if (nextRows[r].index === targetIndex) {
+          endRow = nextRows[r];
+          break;
+        }
+      }
       out.push(new TimetableCourse(c.id, c.name, c.teacher, c.location, c.dayOfWeek,
-        this.shiftClock(c.startTime, delta), this.shiftClock(c.endTime, delta), c.weeks, c.tone));
+        startRow.start, endRow.end, c.weeks, c.tone));
     }
     return out;
   }
@@ -869,29 +905,55 @@ export struct TimetableView {
     }
     this.importingTimetable = true;
     try {
-      const result = await getAppServices().timetableService.saveTimetable(draft);
-      if (!result.success) {
-        // 保存失败时保留弹层和用户粘贴的内容，方便修改后重试
-        this.getUIContext().getPromptAction().showToast({
-          message: result.error === undefined ? '导入失败' : result.error.message
+      const existing = await getAppServices().timetableService.getTimetable();
+      if (existing.success && existing.data !== undefined) {
+        const count: number = existing.data.courses.length;
+        const confirmed: boolean = await new Promise<boolean>((resolve: (value: boolean) => void) => {
+          this.getUIContext().getPromptAction().showDialog({
+            title: '覆盖当前课程表？',
+            message: `当前课程表有 ${count} 门课。导入会替换它，并清理旧课表生成的未来上课提醒；` +
+              '已触发/已完成的提醒保留。',
+            buttons: [
+              { text: '取消', color: $r('app.color.text_secondary') },
+              { text: '覆盖导入', color: $r('app.color.detail_ink') }
+            ]
+          }).then((res: promptAction.ShowDialogSuccessResponse) => {
+            resolve(res.index === 1);
+          }).catch(() => {
+            resolve(false);
+          });
         });
-        return;
+        if (!confirmed) {
+          return;
+        }
       }
-      this.showImport = false;
-      RefreshSignal.bump();
-      this.selectedWeek = 1;
-      await this.loadTimetable();
-      const reminders = result.data === undefined ? undefined : result.data.reminders;
-      const created: number = reminders === undefined ? 0 : reminders.createdCount;
-      const failed: number = reminders === undefined ? 0 : reminders.failedCount;
-      this.getUIContext().getPromptAction().showToast({
-        message: failed > 0
-          ? `已导入，生成 ${created} 条上课提醒，${failed} 条失败`
-          : `已导入，生成 ${created} 条上课提醒`
-      });
+      await this.performImport(draft);
     } finally {
       this.importingTimetable = false;
     }
+  }
+
+  private async performImport(draft: TimetableDraft): Promise<void> {
+    const result = await getAppServices().timetableService.saveTimetable(draft);
+    if (!result.success) {
+      // 保存失败时保留弹层和用户选择的内容，方便修改后重试
+      this.getUIContext().getPromptAction().showToast({
+        message: result.error === undefined ? '导入失败' : result.error.message
+      });
+      return;
+    }
+    this.showImport = false;
+    RefreshSignal.bump();
+    this.selectedWeek = 1;
+    await this.loadTimetable();
+    const reminders = result.data === undefined ? undefined : result.data.reminders;
+    const created: number = reminders === undefined ? 0 : reminders.createdCount;
+    const failed: number = reminders === undefined ? 0 : reminders.failedCount;
+    this.getUIContext().getPromptAction().showToast({
+      message: failed > 0
+        ? `已导入，生成 ${created} 条上课提醒，${failed} 条失败`
+        : `已导入，生成 ${created} 条上课提醒`
+    });
   }
 
   private scrollToFirstCourse(): void {
@@ -1054,11 +1116,16 @@ export struct TimetableView {
       if (this.showImport) {
         TimetableImportSheet({
           onApply: (draft: TimetableDraft) => {
-            // 保存成功后才关闭弹层；失败时保留用户已经粘贴的 JSON
+            // 保存成功后才关闭弹层；失败时保留用户已经粘贴/选择的内容
             this.applyImported(draft);
           },
           onClose: () => {
             this.showImport = false;
+          },
+          onEditSchedule: () => {
+            // 导入页里发现作息不对：先关导入，打开作息校准器；设置完重新导入
+            this.showImport = false;
+            this.showCalibrator = true;
           }
         })
       }

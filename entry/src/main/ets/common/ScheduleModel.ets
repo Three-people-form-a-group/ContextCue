@@ -54,6 +54,16 @@ export class ScheduleModel {
     return new ScheduleModel('08:00', 45, 10, '12:00', '13:30', '17:30', '18:30', [], []);
   }
 
+  /** 长午休：08:00 开始，45 分钟，午休到 14:30 */
+  static longLunch(): ScheduleModel {
+    return new ScheduleModel('08:00', 45, 10, '12:00', '14:30', '17:30', '18:30', [], []);
+  }
+
+  /** 晚课：18:30 开始，45 分钟一节，课间 10 */
+  static late(): ScheduleModel {
+    return new ScheduleModel('18:30', 45, 10, '12:00', '14:00', '17:30', '18:30', [], []);
+  }
+
   /** null / undefined / 空对象都表示"没有作息" */
   static fromStored(schedule: TimetableSchedule | null | undefined): ScheduleModel | undefined {
     if (schedule === undefined || schedule === null) {

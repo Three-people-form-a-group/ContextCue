@@ -74,6 +74,8 @@ export struct TodayDashboard {
   @State todayWeekday: string = '';
   /** 今天 0 点的毫秒值；跨 0 点会更新，今日筛选随之重算 */
   @State todayStartMs: number = 0;
+  /** 用于超时样式的响应式时钟：每 10 秒推进一次，时间一到就重绘 */
+  @State nowMs: number = Date.now();
   private dayTimer: number = -1;
   private todayKey: string = '';
   @State viewMode: string = VIEW_ARCHIVE;
@@ -162,10 +164,10 @@ export struct TodayDashboard {
   aboutToAppear(): void {
     this.refreshToday();
     this.loadItems();
-    // 每分钟看一眼日期：跨 0 点后重新计算标题与今日列表
+    // 每 10 秒推进一次时钟：到点后立即显示“已超时”，同时处理跨 0 点换日
     this.dayTimer = setInterval(() => {
       this.refreshToday();
-    }, 60000);
+    }, 10000);
   }
 
   /** 提醒数据只从 ReminderService 读取，页面自己持有响应式副本 */
@@ -196,7 +198,9 @@ export struct TodayDashboard {
   }
 
   private refreshToday(): void {
-    const now: Date = new Date();
+    const stamp: number = Date.now();
+    this.nowMs = stamp;
+    const now: Date = new Date(stamp);
     const key: string = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
     if (key === this.todayKey) {
       return;
@@ -222,12 +226,17 @@ export struct TodayDashboard {
     if (t === undefined || isCompleted(item) || this.todayStartMs <= 0) {
       return false;
     }
-    return t < Date.now() && t >= this.todayStartMs;
+    return t < this.nowMs && t >= this.todayStartMs;
   }
 
   private noShort(index: number): string {
     const n: number = index + 1;
     return n < 10 ? `0${n}` : `${n}`;
+  }
+
+  /** 时间栏文案：纯地点提醒没有时间，写「到达时」而不是一条占位的横线 */
+  private timeCellText(item: Reminder): string {
+    return isLocationOnly(item) ? '到达时' : reminderTimeText(item);
   }
 
   private allItems(): Reminder[] {
@@ -575,9 +584,9 @@ export struct TodayDashboard {
     Column() {
     Row({ space: 12 }) {
       Column({ space: 1 }) {
-        Text(reminderTimeText(item))
+        Text(this.timeCellText(item))
           .fontFamily('serif')
-          .fontSize(16)
+          .fontSize(isLocationOnly(item) ? 12 : 16)
           .fontWeight(900)
           .fontColor(isCompleted(item)
             ? Theme.rule(this.uiMode)
@@ -657,9 +666,9 @@ export struct TodayDashboard {
             .borderRadius(3)
         }
         Blank()
-        Text(reminderTimeText(item))
+        Text(this.timeCellText(item))
           .fontFamily('serif')
-          .fontSize(14)
+          .fontSize(isLocationOnly(item) ? 12 : 14)
           .fontWeight(900)
           .fontColor(this.isDueOverdue(item)
             ? Theme.alert(this.uiMode)
@@ -1094,11 +1103,6 @@ export struct TodayDashboard {
   @Builder
   UntimedNode(item: Reminder) {
     Row({ space: StyleConstants.SPACE_MD }) {
-      Column()
-        .width(4)
-        .height(48)
-        .backgroundColor($r('app.color.accent_sage'))
-
       Column({ space: StyleConstants.SPACE_XS }) {
         Text(reminderPrimaryText(item))
           .fontSize(StyleConstants.FONT_BODY)
@@ -1154,10 +1158,6 @@ export struct TodayDashboard {
       if (this.untimedItems().length > 0) {
         Column() {
           Row({ space: StyleConstants.SPACE_SM }) {
-            Column()
-              .width(3)
-              .height(14)
-              .backgroundColor($r('app.color.accent_sage'))
             Text('地点便笺')
               .fontSize(StyleConstants.FONT_SECTION_INDEX)
               .fontWeight(FontWeight.Bold)

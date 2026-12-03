@@ -16,6 +16,7 @@ import { SettingsPage } from './SettingsPage';
 import { ReminderDetailPage } from './ReminderDetailPage';
 import { ReminderEditPage } from './ReminderEditPage';
 import { DraftListPage } from './DraftListPage';
+import { SceneManagePage } from './SceneManagePage';
 
 /**
  * 应用唯一 @Entry 根页面：
@@ -45,7 +46,6 @@ struct Index {
     DraftStore.init(getContext(this));
     RefreshSignal.ensure();
     NotifyPref.load(getContext(this));
-    this.ensureNotificationPermission();
     // 冷启动时 @Watch 不会触发，这里补一次；等 Navigation 完成首次挂载再跳
     setTimeout(() => {
       this.openPendingReminder();
@@ -55,6 +55,11 @@ struct Index {
   onPageShow(): void {
     // 课程表提醒是滚动窗口；启动/回前台补排本周和下周，台账持久化后重复调用安全
     this.ensureTimetableReminders();
+    // 通知授权必须在页面真正显示后再请求（API 要求 loadContent 之后）；
+    // 放在 aboutToAppear 里会早于窗口完成，可能让系统状态库停在错误状态。
+    setTimeout(() => {
+      this.ensureNotificationPermission();
+    }, 0);
   }
 
   private async ensureTimetableReminders(): Promise<void> {
@@ -132,6 +137,8 @@ struct Index {
       ReminderEditPage({ pathStack: this.pathStack })
     } else if (name === RouterConstants.PAGE_DRAFT_LIST) {
       DraftListPage({ pathStack: this.pathStack })
+    } else if (name === RouterConstants.PAGE_SCENE_MANAGE) {
+      SceneManagePage({ pathStack: this.pathStack })
     } else if (name === RouterConstants.PAGE_SETTINGS) {
       NavDestination() {
         SettingsPage({ pathStack: this.pathStack })

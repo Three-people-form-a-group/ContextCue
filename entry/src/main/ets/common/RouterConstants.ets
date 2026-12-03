@@ -12,8 +12,19 @@ export class RouterConstants {
   static readonly PAGE_SETTINGS: string = 'settings';
   /** 草稿箱 */
   static readonly PAGE_DRAFT_LIST: string = 'draftList';
+  /** 地点管理：提前保存常去地点 */
+  static readonly PAGE_SCENE_MANAGE: string = 'sceneManage';
   static readonly EDIT_MODE_CREATE: string = 'create';
   static readonly EDIT_MODE_EDIT: string = 'edit';
+}
+
+/** 地点管理页导航参数：记录入口，页面本身不需要更多数据 */
+export class SceneManageNavParam {
+  readonly from: string;
+
+  constructor(from: string = 'settings') {
+    this.from = from;
+  }
 }
 
 /** 详情页导航参数：只带 reminderId */

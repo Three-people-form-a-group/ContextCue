@@ -35,7 +35,8 @@ export function matchesLocationRegistration(current: Reminder | undefined, expec
 
 function snapshot(reminder: Reminder): Reminder {
   return { id: reminder.id, content: reminder.content, triggerType: reminder.triggerType,
-    triggerTime: reminder.triggerTime, sceneId: reminder.sceneId, sceneName: reminder.sceneName,
+    triggerTime: reminder.triggerTime, leadMinutes: reminder.leadMinutes,
+    sceneId: reminder.sceneId, sceneName: reminder.sceneName,
     locationTriggerMode: reminder.locationTriggerMode, status: reminder.status, source: reminder.source,
     createdAt: reminder.createdAt, triggeredAt: reminder.triggeredAt, completedAt: reminder.completedAt };
 }

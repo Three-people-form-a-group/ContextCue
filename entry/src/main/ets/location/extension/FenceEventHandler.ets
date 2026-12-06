@@ -45,7 +45,8 @@ function errorCode(error: Object | undefined): string {
 /** Snapshot of the reminder after delivery; the UTC clock is the fence event time. */
 export function triggeredCopy(reminder: Reminder, at: number): Reminder {
   return { id: reminder.id, content: reminder.content, triggerType: reminder.triggerType,
-    triggerTime: reminder.triggerTime, sceneId: reminder.sceneId, sceneName: reminder.sceneName,
+    triggerTime: reminder.triggerTime, leadMinutes: reminder.leadMinutes,
+    sceneId: reminder.sceneId, sceneName: reminder.sceneName,
     locationTriggerMode: reminder.locationTriggerMode, status: ReminderStatus.TRIGGERED,
     source: reminder.source, createdAt: reminder.createdAt, triggeredAt: at };
 }

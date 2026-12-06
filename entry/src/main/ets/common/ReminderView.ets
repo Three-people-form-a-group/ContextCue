@@ -31,6 +31,27 @@ export function reminderTimeText(r: Reminder): string {
   return formatClockText(r.triggerTime);
 }
 
+/** 系统实际弹窗时刻：事项时间 - 提前量。triggerTime 本身仍表示事项时间。 */
+export function reminderFireTime(triggerTime: number, leadMinutes: number | undefined): number {
+  return triggerTime - (leadMinutes === undefined ? 0 : leadMinutes) * 60000;
+}
+
+/** 提前量文案：0 返回空串，由调用方决定显示“准时”还是隐藏 */
+export function formatLeadMinutes(minutes: number | undefined): string {
+  if (minutes === undefined || minutes <= 0) {
+    return '';
+  }
+  const hours: number = Math.floor(minutes / 60);
+  const mins: number = minutes % 60;
+  if (hours === 0) {
+    return `提前 ${mins} 分钟`;
+  }
+  if (mins === 0) {
+    return `提前 ${hours} 小时`;
+  }
+  return `提前 ${hours} 小时 ${mins} 分钟`;
+}
+
 export function reminderTypeText(r: Reminder): string {
   if (r.triggerType === TriggerType.BOTH) {
     return '时间+地点';

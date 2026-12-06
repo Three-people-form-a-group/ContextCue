@@ -54,10 +54,32 @@ function registrationError(error: Object | undefined): OperationError {
 }
 
 /**
- * 时间端口注册失败（最常见：系统通知授权不可用）作为 warning 而不是失败返回：
- * 提醒已保存，启动/回前台对账会在通知可用后自动补排。
+ * 时间端口注册失败作为 warning 而不是失败返回：
+ * 提醒已保存，启动/回前台对账会在系统恢复后自动补排。
+ *
+ * 必须区分错误码：1700001 是“通知未开启”，1700002 其实是代理提醒权限/配额未生效，
+ * 不能再统一写成“开启通知后自动恢复”，否则会把用户引到错误的设置页。
  */
-function timeScheduleWarning(): OperationError {
+function timeScheduleWarning(error?: Object): OperationError {
+  const message: string = error instanceof Error ? error.message : '';
+  const marker: string = 'TIME_AGENT_ERROR:';
+  const index: number = message.indexOf(marker);
+  if (index >= 0) {
+    const detail: string = message.substring(index + marker.length).trim();
+    const parts: string[] = detail.split(':');
+    const code: string = parts[0];
+    const pending: number = parts.length > 1 ? Number.parseInt(parts[1], 10) : -1;
+    if (code === '1700001') {
+      return serviceError('TIME_SCHEDULE_FAILED', '系统通知未开启，提醒已保存；开启通知后自动恢复', true);
+    }
+    if (code === '1700002') {
+      const countText: string = pending >= 0 ? `，系统里已有 ${pending} 条代理提醒` : '';
+      return serviceError('TIME_SCHEDULE_FAILED',
+        `系统代理提醒配额不可用（1700002${countText}），提醒已保存但暂时不会弹出`, true);
+    }
+    return serviceError('TIME_SCHEDULE_FAILED',
+      `系统暂时无法安排提醒（错误码 ${code}），提醒已保存，稍后会自动重试`, true);
+  }
   return serviceError('TIME_SCHEDULE_FAILED', '系统通知暂不可用，提醒已保存，开启通知后自动恢复', true);
 }
 
@@ -72,7 +94,8 @@ function usesLocation(reminder: Reminder): boolean {
 function withStatus(reminder: Reminder, status: ReminderStatus, at?: number): Reminder {
   return {
     id: reminder.id, content: reminder.content, triggerType: reminder.triggerType,
-    triggerTime: reminder.triggerTime, sceneId: reminder.sceneId, sceneName: reminder.sceneName,
+    triggerTime: reminder.triggerTime, leadMinutes: reminder.leadMinutes,
+    sceneId: reminder.sceneId, sceneName: reminder.sceneName,
     locationTriggerMode: reminder.locationTriggerMode, status: status, source: reminder.source,
     createdAt: reminder.createdAt,
     // 回到 ACTIVE 表示重新待办：清掉上一次的触发/完成时间；
@@ -112,6 +135,7 @@ export class ReminderService {
       content: input.content.trim(),
       triggerType: input.triggerType,
       triggerTime: input.triggerTime,
+      leadMinutes: input.triggerType === TriggerType.TIME ? input.leadMinutes : undefined,
       sceneId: input.sceneId === undefined ? undefined : input.sceneId.trim(),
       sceneName: input.sceneName,
       locationTriggerMode: input.triggerType === TriggerType.TIME ? undefined :
@@ -306,6 +330,7 @@ export class ReminderService {
       content: input.content.trim(),
       triggerType: input.triggerType,
       triggerTime: input.triggerTime,
+      leadMinutes: input.triggerType === TriggerType.TIME ? input.leadMinutes : undefined,
       sceneId: input.sceneId === undefined ? undefined : input.sceneId.trim(),
       sceneName: input.sceneName,
       locationTriggerMode: input.triggerType === TriggerType.TIME ? undefined :
@@ -390,6 +415,7 @@ export class ReminderService {
     if (target === ReminderStatus.ACTIVE) {
       const input: CreateReminderInput = {
         content: current.content, triggerType: current.triggerType, triggerTime: current.triggerTime,
+        leadMinutes: current.leadMinutes,
         sceneId: current.sceneId, sceneName: current.sceneName,
         locationTriggerMode: current.locationTriggerMode, source: current.source
       };
@@ -475,8 +501,8 @@ export class ReminderService {
     if (usesTime(reminder)) {
       try {
         await this.timePort.schedule(reminder);
-      } catch (_) {
-        warnings.push(timeScheduleWarning());
+      } catch (error) {
+        warnings.push(timeScheduleWarning(error));
       }
     }
     if (usesLocation(reminder)) {

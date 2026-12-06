@@ -262,6 +262,7 @@ export struct SettingsPage {
           content: r.content,
           triggerType: r.triggerType,
           triggerTime: r.triggerTime,
+          leadMinutes: r.leadMinutes,
           sceneId: r.sceneId,
           sceneName: r.sceneName,
           locationTriggerMode: r.locationTriggerMode,

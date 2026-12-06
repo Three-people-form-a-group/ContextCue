@@ -17,6 +17,7 @@ import { Scene } from '../model/Scene';
 import { LocationSceneService, SceneLocationState, SceneUpdateResult } from '../location/scene/LocationSceneService';
 import { SCENE_MAX_RADIUS_METERS, SCENE_MIN_RADIUS_METERS } from '../location/scene/SceneCatalog';
 import { DraftStore, ReminderDraft } from '../common/DraftStore';
+import { formatLeadMinutes } from '../common/ReminderView';
 import { parseTimeInput, TimeParseResult } from '../common/UiTimeInputParser';
 import { ReminderSource, TriggerType } from '../model/ReminderEnums';
 import { AIParseOutcome, AIParseStatus } from '../ai/model/AIParseResult';
@@ -39,6 +40,8 @@ export struct ReminderEditPage {
   @State pageOverline: string = '草稿';
   @State titleInput: string = '';
   @State selectedTimeMs: number = 0;
+  /** 提前提醒分钟数；0 = 准时。仅时间提醒有效 */
+  @State leadMinutes: number = 0;
   @State manualInput: string = '';
   @State saveError: string = '';
   /** 内容区的就地校验提示，避免用户只看到底部的错误 */
@@ -82,6 +85,7 @@ export struct ReminderEditPage {
   private draftKeyValue: string = '';
   private initialTitle: string = '';
   private initialTimeMs: number = 0;
+  private initialLeadMinutes: number = 0;
 
   aboutToAppear(): void {
     const params: Array<Object> =
@@ -121,10 +125,12 @@ export struct ReminderEditPage {
       }
       this.typeSel = this.toTriggerType(draft.triggerType);
       this.sceneInput = draft.sceneName;
+      this.leadMinutes = draft.leadMinutes;
       this.pageOverline = '已恢复草稿';
     }
     this.initialTitle = this.titleInput;
     this.initialTimeMs = this.selectedTimeMs;
+    this.initialLeadMinutes = this.leadMinutes;
     this.loadScenes();
   }
 
@@ -204,11 +210,13 @@ export struct ReminderEditPage {
       this.selectedTimeMs = r.triggerTime;
     }
     this.typeSel = r.triggerType;
+    this.leadMinutes = r.leadMinutes === undefined ? 0 : r.leadMinutes;
     this.selectedSceneId = r.sceneId === undefined ? '' : r.sceneId;
     this.sceneInput = r.sceneName === undefined ? '' : r.sceneName;
     this.reconcileSelectedScene();
     this.initialTitle = this.titleInput;
     this.initialTimeMs = this.selectedTimeMs;
+    this.initialLeadMinutes = this.leadMinutes;
   }
 
   private toTriggerType(value: string): TriggerType {
@@ -226,7 +234,8 @@ export struct ReminderEditPage {
   }
 
   private buildDraft(): ReminderDraft {
-    return new ReminderDraft(this.titleInput, this.selectedTimeMs, this.typeSel, this.sceneInput, Date.now());
+    return new ReminderDraft(this.titleInput, this.selectedTimeMs, this.typeSel, this.sceneInput, Date.now(),
+      this.leadMinutes);
   }
 
   /** 页内「存草稿」：存完留在当前页，继续写 */
@@ -235,6 +244,7 @@ export struct ReminderEditPage {
     // 草稿已落盘，再把基线对齐，离开时就不会重复追问
     this.initialTitle = this.titleInput;
     this.initialTimeMs = this.selectedTimeMs;
+    this.initialLeadMinutes = this.leadMinutes;
     this.pageOverline = '草稿已保存';
     this.getUIContext().getPromptAction().showToast({ message: '已存为草稿' });
   }
@@ -245,7 +255,8 @@ export struct ReminderEditPage {
   }
 
   private isDirty(): boolean {
-    return this.titleInput !== this.initialTitle || this.selectedTimeMs !== this.initialTimeMs;
+    return this.titleInput !== this.initialTitle || this.selectedTimeMs !== this.initialTimeMs ||
+      this.leadMinutes !== this.initialLeadMinutes;
   }
 
   private requestExit(): void {
@@ -479,6 +490,34 @@ export struct ReminderEditPage {
     });
   }
 
+  private leadLabel(): string {
+    return this.leadMinutes <= 0 ? '准时提醒' : formatLeadMinutes(this.leadMinutes);
+  }
+
+  /** 实际弹窗时刻（事项时间 - 提前量），用来消除“提前”到底提前到几点的歧义 */
+  private leadAlertLabel(): string {
+    if (this.leadMinutes <= 0 || this.selectedTimeMs <= 0) {
+      return '';
+    }
+    const fire: Date = new Date(this.selectedTimeMs - this.leadMinutes * 60000);
+    const h: string = fire.getHours() < 10 ? `0${fire.getHours()}` : `${fire.getHours()}`;
+    const m: string = fire.getMinutes() < 10 ? `0${fire.getMinutes()}` : `${fire.getMinutes()}`;
+    return `将在 ${h}:${m} 弹出提醒`;
+  }
+
+  /** 用时间选择器的两列（时/分）精确选择提前量，而不是固定几档 */
+  private pickLeadTime(): void {
+    const total: number = Math.max(0, Math.min(1439, this.leadMinutes));
+    this.getUIContext().showTimePickerDialog({
+      selected: new Date(2000, 0, 1, Math.floor(total / 60), total % 60, 0),
+      format: TimePickerFormat.HOUR_MINUTE,
+      useMilitaryTime: true,
+      onAccept: (value: TimePickerResult) => {
+        this.leadMinutes = value.hour * 60 + value.minute;
+      }
+    });
+  }
+
   private showParseError(message: string): void {
     this.getUIContext().getPromptAction().showDialog({
       title: '无法识别时间',
@@ -546,10 +585,19 @@ export struct ReminderEditPage {
       content: content,
       triggerType: this.typeSel,
       triggerTime: this.timeRelevant() ? this.selectedTimeMs : undefined,
+      leadMinutes: this.typeSel === TriggerType.TIME && this.leadMinutes > 0 ? this.leadMinutes : undefined,
       sceneId: this.typeSel === TriggerType.TIME ? undefined : this.selectedSceneId,
       sceneName: this.typeSel === TriggerType.TIME ? undefined : this.sceneInput.trim(),
       source: this.sourceFromAi ? ReminderSource.AI : this.originalSource
     };
+    if (this.typeSel === TriggerType.TIME && this.leadMinutes > 0 &&
+      this.selectedTimeMs > Date.now() &&
+      this.selectedTimeMs - this.leadMinutes * 60000 <= Date.now()) {
+      // 事项时间还没到，但提前后的弹窗时刻已经过去：系统不会再排期，必须当场拦下
+      this.saveError = '提前后的提醒时间已经过去，请缩短提前量或调整时间';
+      this.getUIContext().getPromptAction().showToast({ message: this.saveError, duration: 3000 });
+      return;
+    }
     if (this.timeRelevant() && this.isPastSelected()) {
       // 2026-11-15 起允许记录过去的时间：只提醒，不拦截
       this.confirmPastSave(input);
@@ -1038,6 +1086,22 @@ export struct ReminderEditPage {
             this.pickTime();
           }
         })
+        if (this.typeSel === TriggerType.TIME) {
+          FormItem({
+            label: '提前提醒',
+            value: this.leadLabel(),
+            placeholder: '',
+            onTap: () => {
+              this.pickLeadTime();
+            }
+          })
+          if (this.leadMinutes > 0) {
+            Text(this.leadAlertLabel())
+              .fontSize(StyleConstants.FONT_SECTION_INDEX)
+              .fontColor(Theme.sub(this.uiMode))
+              .width('100%')
+          }
+        }
         if (this.isPastSelected()) {
           Text('所选时间已过去，请重新选择')
             .fontSize(StyleConstants.FONT_SECTION_INDEX)
@@ -1694,7 +1758,7 @@ export struct ReminderEditPage {
           .backgroundColor(Theme.subtleBg(this.uiMode))
           .border({ width: { left: 3 }, color: Theme.alert(this.uiMode) })
       }
-      if (this.saved && this.hasTimeWarning()) {
+      if (this.saved && this.hasTimeWarning() && !notificationManager.isNotificationEnabledSync()) {
         Text('去开通知设置 ›')
           .fontSize(StyleConstants.FONT_SECTION_INDEX)
           .fontWeight(900)

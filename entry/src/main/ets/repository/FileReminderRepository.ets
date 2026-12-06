@@ -16,6 +16,7 @@ function copyReminder(reminder: Reminder): Reminder {
     content: reminder.content,
     triggerType: reminder.triggerType,
     triggerTime: reminder.triggerTime,
+    leadMinutes: reminder.leadMinutes,
     sceneId: reminder.sceneId,
     sceneName: reminder.sceneName,
     locationTriggerMode: reminder.locationTriggerMode,

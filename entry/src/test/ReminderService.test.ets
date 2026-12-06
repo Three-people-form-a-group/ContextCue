@@ -66,6 +66,7 @@ class TestTimePort implements TimeTriggerPort {
   failSchedule: boolean = false;
   failCancel: boolean = false;
   lastScheduledStatus?: ReminderStatus;
+  lastScheduledLead?: number;
   events?: string[];
 
   async schedule(reminder: Reminder): Promise<void> {
@@ -75,6 +76,7 @@ class TestTimePort implements TimeTriggerPort {
     }
     this.scheduled.push(reminder.id);
     this.lastScheduledStatus = reminder.status;
+    this.lastScheduledLead = reminder.leadMinutes;
   }
 
   async cancel(reminderId: string): Promise<void> {
@@ -138,6 +140,25 @@ export default function reminderServiceTest() {
       expect(repository.saves).assertEqual(1);
       expect((await service.findById('r-1')).data?.content).assertEqual('带电脑');
       expect((await service.findAll()).data?.length).assertEqual(1);
+    });
+
+    it('persists lead minutes on time reminders and clears them when omitted', 0, async () => {
+      const repository = new TestRepository();
+      const time = new TestTimePort();
+      const service = new ReminderService(repository, time, new TestLocationPort(), () => 1000, () => 'r-lead');
+      const input: CreateReminderInput = timeInput();
+      input.leadMinutes = 15;
+      const created = await service.create(input);
+      expect(created.success).assertTrue();
+      expect(created.data?.leadMinutes).assertEqual(15);
+      expect(time.lastScheduledLead).assertEqual(15);
+      expect((await service.findById('r-lead')).data?.leadMinutes).assertEqual(15);
+
+      // 编辑时不再传提前量：旧值必须清掉，不能残留在下一次排期里
+      const updated = await service.update('r-lead', timeInput());
+      expect(updated.success).assertTrue();
+      expect(updated.data?.leadMinutes === undefined).assertTrue();
+      expect(time.lastScheduledLead === undefined).assertTrue();
     });
 
     it('creates a location reminder with trimmed scene id and default ENTER', 0, async () => {

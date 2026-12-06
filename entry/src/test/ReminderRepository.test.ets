@@ -34,6 +34,15 @@ export default function reminderRepositoryTest() {
       expect((await repository.findAll()).length).assertEqual(0);
     });
 
+    it('copies lead minutes through save and read', 0, async () => {
+      const repository = new InMemoryReminderRepository();
+      const reminder = sampleReminder();
+      reminder.leadMinutes = 25;
+      await repository.save(reminder);
+      expect((await repository.findById('r-1'))?.leadMinutes).assertEqual(25);
+      expect((await repository.findAll())[0].leadMinutes).assertEqual(25);
+    });
+
     it('requires save before mutations of original or returned objects take effect', 0, async () => {
       const repository = new InMemoryReminderRepository();
       const original = sampleReminder();

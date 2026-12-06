@@ -8,13 +8,17 @@ export class ReminderDraft {
   readonly sceneName: string;
   /** 最近一次保存时间，用于草稿箱排序 */
   readonly updatedAt: number;
+  /** 提前提醒分钟数；0 表示准时 */
+  readonly leadMinutes: number;
 
-  constructor(title: string, timeMs: number, triggerType: string, sceneName: string, updatedAt: number) {
+  constructor(title: string, timeMs: number, triggerType: string, sceneName: string, updatedAt: number,
+    leadMinutes: number = 0) {
     this.title = title;
     this.timeMs = timeMs;
     this.triggerType = triggerType;
     this.sceneName = sceneName;
     this.updatedAt = updatedAt;
+    this.leadMinutes = leadMinutes;
   }
 }
 
@@ -78,7 +82,8 @@ export class DraftStore {
         parseInt(fields[2], 10),
         fields[3],
         decodeURIComponent(fields[4]),
-        fields.length >= 6 ? parseInt(fields[5], 10) : 0
+        fields.length >= 6 ? parseInt(fields[5], 10) : 0,
+        fields.length >= 7 ? parseInt(fields[6], 10) : 0
       ));
     }
   }
@@ -90,7 +95,7 @@ export class DraftStore {
         out += ';';
       }
       out += `${key}|${encodeURIComponent(draft.title)}|${draft.timeMs}|${draft.triggerType}|` +
-        `${encodeURIComponent(draft.sceneName)}|${draft.updatedAt}`;
+        `${encodeURIComponent(draft.sceneName)}|${draft.updatedAt}|${draft.leadMinutes}`;
     });
     return out;
   }

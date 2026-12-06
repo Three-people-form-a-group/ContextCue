@@ -15,6 +15,8 @@ import { ReminderSource, ReminderStatus, TriggerType } from '../model/ReminderEn
 import { getAppServices } from '../app/AppServiceRegistry';
 import { RefreshSignal } from '../common/RefreshSignal';
 import {
+  formatClockText,
+  formatLeadMinutes,
   isCompleted,
   isLocationOnly,
   isPending,
@@ -272,6 +274,16 @@ export struct ReminderDetailPage {
           type: TextDecorationType.Underline,
           color: $r('app.color.detail_ink')
         })
+
+      if (this.card.leadMinutes !== undefined && this.card.leadMinutes > 0 &&
+        this.card.triggerTime !== undefined) {
+        Text(`${formatLeadMinutes(this.card.leadMinutes)}` +
+          `（${formatClockText(this.card.triggerTime - this.card.leadMinutes * 60000)} 弹出）`)
+          .fontSize(StyleConstants.FONT_CAPTION)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.detail_note'))
+          .margin({ top: 4 })
+      }
 
       Text(this.card.content === '' ? '未命名提醒' : this.card.content)
         .fontSize(StyleConstants.FONT_TITLE_LG)

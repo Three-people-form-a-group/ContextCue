@@ -35,6 +35,14 @@ export function validateCreateReminderInput(input: CreateReminderInput, now: num
     }
   }
 
+  if (input.leadMinutes !== undefined) {
+    if (input.triggerType !== TriggerType.TIME) {
+      errors.push(inputError('LEAD_TIME_UNSUPPORTED', '提前提醒只适用于时间提醒', 'leadMinutes'));
+    } else if (!Number.isInteger(input.leadMinutes) || input.leadMinutes < 0 || input.leadMinutes > 1440) {
+      errors.push(inputError('INVALID_LEAD_TIME', '提前分钟数需要在 0–1440 之间', 'leadMinutes'));
+    }
+  }
+
   if (input.triggerType === TriggerType.LOCATION || input.triggerType === TriggerType.BOTH) {
     if (input.sceneId === undefined || input.sceneId.trim().length === 0) {
       errors.push(inputError('MISSING_SCENE_ID', '请选择有效地点', 'sceneId'));

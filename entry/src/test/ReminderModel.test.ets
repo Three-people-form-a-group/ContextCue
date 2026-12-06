@@ -10,6 +10,7 @@ import {
 } from '../main/ets/model/ReminderEnums';
 import { Scene } from '../main/ets/model/Scene';
 import { canTransitionReminderStatus, validateCreateReminderInput } from '../main/ets/model/ReminderModelRules';
+import { formatLeadMinutes, reminderFireTime } from '../main/ets/common/ReminderView';
 
 export default function reminderModelTest() {
   describe('reminderModelTest', () => {
@@ -142,6 +143,43 @@ export default function reminderModelTest() {
       // 2026-11-15 起允许记录过去的时间，不再拦截
       input.triggerTime = 999;
       expect(validateCreateReminderInput(input, 1000).length).assertEqual(0);
+    });
+
+    it('validates lead minutes only for time reminders', 0, () => {
+      const time: CreateReminderInput = { content: 'a', triggerType: TriggerType.TIME, triggerTime: 1000, source: ReminderSource.MANUAL };
+      time.leadMinutes = 0;
+      expect(validateCreateReminderInput(time, 1000).length).assertEqual(0);
+      time.leadMinutes = 1440;
+      expect(validateCreateReminderInput(time, 1000).length).assertEqual(0);
+      time.leadMinutes = -1;
+      expect(validateCreateReminderInput(time, 1000)[0].code).assertEqual('INVALID_LEAD_TIME');
+      time.leadMinutes = 1441;
+      expect(validateCreateReminderInput(time, 1000)[0].code).assertEqual('INVALID_LEAD_TIME');
+      time.leadMinutes = 10.5;
+      expect(validateCreateReminderInput(time, 1000)[0].code).assertEqual('INVALID_LEAD_TIME');
+
+      const location: CreateReminderInput = { content: 'a', triggerType: TriggerType.LOCATION, sceneId: 'scene', source: ReminderSource.MANUAL };
+      location.leadMinutes = 10;
+      expect(validateCreateReminderInput(location, 1000)[0].code).assertEqual('LEAD_TIME_UNSUPPORTED');
+      const both: CreateReminderInput = { content: 'a', triggerType: TriggerType.BOTH, triggerTime: 1000, sceneId: 'scene', source: ReminderSource.MANUAL };
+      both.leadMinutes = 10;
+      expect(validateCreateReminderInput(both, 1000)[0].code).assertEqual('LEAD_TIME_UNSUPPORTED');
+    });
+
+    it('computes fire time from event time and lead minutes', 0, () => {
+      expect(reminderFireTime(1000000, undefined)).assertEqual(1000000);
+      expect(reminderFireTime(1000000, 0)).assertEqual(1000000);
+      expect(reminderFireTime(1000000, 10)).assertEqual(1000000 - 10 * 60000);
+      expect(reminderFireTime(1000000, 85)).assertEqual(1000000 - 85 * 60000);
+    });
+
+    it('formats lead minutes for display', 0, () => {
+      expect(formatLeadMinutes(undefined)).assertEqual('');
+      expect(formatLeadMinutes(0)).assertEqual('');
+      expect(formatLeadMinutes(7)).assertEqual('提前 7 分钟');
+      expect(formatLeadMinutes(60)).assertEqual('提前 1 小时');
+      expect(formatLeadMinutes(85)).assertEqual('提前 1 小时 25 分钟');
+      expect(formatLeadMinutes(1439)).assertEqual('提前 23 小时 59 分钟');
     });
 
     it('requires a nonblank scene id even when a scene name exists', 0, () => {

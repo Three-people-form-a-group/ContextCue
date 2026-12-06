@@ -1,6 +1,23 @@
 import { common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 
+/** 授权结果写入系统状态库有延迟：短暂轮询，避免刚点“允许”就立刻排期被判成未开启。 */
+async function waitNotificationEnabled(timeoutMs: number): Promise<boolean> {
+  if (notificationManager.isNotificationEnabledSync()) {
+    return true;
+  }
+  const deadline: number = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise<void>((resolve: () => void) => {
+      setTimeout(resolve, 100);
+    });
+    if (notificationManager.isNotificationEnabledSync()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * 确保系统通知授权真正写入系统通知服务状态库。
  *
@@ -9,19 +26,19 @@ import { notificationManager } from '@kit.NotificationKit';
  * （拒绝过 / 勾了不再询问）就打开本应用的通知设置页，交给用户手动开启。
  */
 export async function ensureNotificationEnabled(context: common.UIAbilityContext): Promise<boolean> {
-  if (notificationManager.isNotificationEnabledSync()) {
+  if (await waitNotificationEnabled(0)) {
     return true;
   }
   try {
     await notificationManager.requestEnableNotification(context);
   } catch (_) {
   }
-  if (notificationManager.isNotificationEnabledSync()) {
+  if (await waitNotificationEnabled(1200)) {
     return true;
   }
   try {
     await notificationManager.openNotificationSettings(context);
   } catch (_) {
   }
-  return false;
+  return await waitNotificationEnabled(1200);
 }

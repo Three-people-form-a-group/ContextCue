@@ -5,6 +5,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Reminder } from '../../model/Reminder';
 import { ReminderStatus, TriggerType } from '../../model/ReminderEnums';
 import { NotifyPref } from '../../common/NotifyPref';
+import { reminderFireTime } from '../../common/ReminderView';
 import { TimeTriggerPort } from '../contract/TimeTriggerPort';
 import { reminderNotificationId } from './NotificationId';
 
@@ -47,11 +48,13 @@ export class ReminderAgentTimePort implements TimeTriggerPort {
     if (reminder.triggerTime === undefined) {
       return;
     }
-    if (reminder.triggerTime <= Date.now()) {
+    // 提醒时刻 = 事项时间 - 提前量；提前量只影响系统排期，triggerTime 仍表示事项时间
+    const fireAt: number = reminderFireTime(reminder.triggerTime, reminder.leadMinutes);
+    if (fireAt <= Date.now()) {
       // 已经过去的时间不再注册，避免系统立刻弹一条历史提醒
       return;
     }
-    const date: Date = new Date(reminder.triggerTime);
+    const date: Date = new Date(fireAt);
     const request: reminderAgentManager.ReminderRequestCalendar = {
       reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_CALENDAR,
       dateTime: {
@@ -83,10 +86,17 @@ export class ReminderAgentTimePort implements TimeTriggerPort {
     } catch (error) {
       // 留证：记录系统错误码与当前通知授权状态，便于区分“应用未授权”和“系统状态库拒绝”
       const err = error as BusinessError;
+      // 顺带记录当前系统里该应用已有的代理提醒数量：1700002 时能区分“配额用满”和“配额被当成 0”
+      let pending: number = -1;
+      try {
+        pending = (await reminderAgentManager.getAllValidReminders()).length;
+      } catch (_) {
+      }
       hilog.error(0x0000, 'ContextCue',
-        'publish failed: code=%{public}d, isNotificationEnabled=%{public}d',
-        err.code, notificationManager.isNotificationEnabledSync() ? 1 : 0);
-      throw error as Error;
+        'publish failed: code=%{public}d, pending=%{public}d, isNotificationEnabled=%{public}d',
+        err.code, pending, notificationManager.isNotificationEnabledSync() ? 1 : 0);
+      // 把系统错误码带到 service 层，避免所有排期失败都被误报成“通知未开启”
+      throw new Error(`TIME_AGENT_ERROR:${err.code}:${pending}`);
     }
   }
 
@@ -131,7 +141,8 @@ export class ReminderAgentTimePort implements TimeTriggerPort {
     for (let i = 0; i < reminders.length; i++) {
       const r: Reminder = reminders[i];
       if (r.status === ReminderStatus.ACTIVE && r.triggerType === TriggerType.TIME &&
-        r.triggerTime !== undefined && r.triggerTime > now) {
+        r.triggerTime !== undefined &&
+        reminderFireTime(r.triggerTime, r.leadMinutes) > now) {
         wanted.set(reminderNotificationId(r.id), r);
       }
     }

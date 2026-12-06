@@ -58,16 +58,35 @@ export function describeNow(context: AIParseContext): string {
 
 /** 提示词与《真实AI接入准备-2026-10-25.md》第二节保持同源。 */
 export function buildParseSystemPrompt(context: AIParseContext): string {
+  const savedScenes: string[] = [];
+  const names = context.savedSceneNames;
+  if (names !== undefined) {
+    for (let i = 0; i < names.length; i++) {
+      const name: string = names[i].trim();
+      if (name.length > 0) {
+        savedScenes.push(name);
+      }
+    }
+  }
+  const sceneListText: string = savedScenes.length > 0 ? savedScenes.join('、') : '（暂无已保存地点）';
   return '你是一个提醒解析助手。用户会给你一句中文，你把它解析成提醒的 JSON。当前时间：' +
     describeNow(context) + '。\n' +
+    '用户已保存的地点列表：[' + sceneListText + ']。\n' +
     '只输出一个 JSON 对象，不要带 markdown 代码块，不要带任何解释文字。JSON 必须恰好包含以下五个键：\n' +
     '1. content：需要提醒用户做的事，去掉"提醒我"等提示词，保留动作本身。\n' +
     '2. triggerType：只能是 "TIME"（按时间提醒）、"LOCATION"（按地点提醒）或 "BOTH"（时间加地点）。\n' +
     '3. triggerTime：触发时间，格式 "YYYY-MM-DDTHH:mm:ss+08:00"（带时区偏移的 ISO-8601）。没有时间时为 null。\n' +
-    '4. sceneName：地点名称，只取用户提到的场所词（如 实验室、家、快递站）。没有地点时为 null。\n' +
+    '4. sceneName：地点名称。只有当用户提到的地点能对应「用户已保存的地点列表」中的某一项（含明确的简称/别称）时，' +
+    '才填列表中的标准名称；地点不在列表中时必须为 null。\n' +
     '5. ambiguous：布尔值。任何不确定都要设为 true。\n' +
-    '时间规则：相对时间（明天、今晚、十分钟后、周五）以提供的当前时间为基准；已经过去的星期几或日期顺延到下一次；' +
+    '时间与地点组合规则：\n' +
+    '- 相对时间（明天、今晚、十分钟后、周五）以提供的当前时间为基准；已经过去的星期几或日期顺延到下一次；' +
     '无法确定具体时间（如"下周""月底"）或日期不存在时，triggerTime 置 null 并把 ambiguous 设为 true。\n' +
+    '- 同时包含时间和地点：地点在已保存列表中时，triggerType 设为 "BOTH"，sceneName 填列表中的标准名称，' +
+    'content 中去掉地点与"去/到/在"等动词；地点不在已保存列表中时，triggerType 设为 "TIME"，sceneName 设为 null，' +
+    '并把地点完整保留在 content 中（例如"明天下午3点去医院体检"的 content 为"去医院体检"）。\n' +
+    '- 只说了地点没有具体时间：triggerType 设为 "LOCATION"，triggerTime 设为 null，sceneName 保留用户提到的场所词' +
+    '（去掉"到/去/在/回/离开"等动作词）。\n' +
     '歧义规则：如果用户说了地点也说了时间，但句子没有说清是"时间到达就提醒"还是"到达该地点才提醒"' +
     '（例如"明天下午两点去实验室，提醒我带电脑"更适合出发前提醒），把 ambiguous 设为 true，不要替用户选择。\n' +
     '提取规则：不要添加用户没说的信息，不要改写过去的时间，不要猜测地点对应的真实位置。';

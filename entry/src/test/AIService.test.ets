@@ -98,6 +98,42 @@ export default function aiServiceTest() {
       expect(outcome.draft?.sceneId).assertUndefined();
       expect(outcome.issues[0].code).assertEqual(AIParseIssueCode.UNRESOLVED_LOCATION);
     });
+    it('downgrades BOTH to TIME when scene is not saved and keeps place in content', 0, async () => {
+      // 模型漏判：把未保存地点“医院”拆进了 sceneName 并输出 BOTH
+      const fixtures = new Map<string, string>();
+      fixtures.set('input', '{"content":"去体检","triggerType":"BOTH","triggerTime":"1970-01-01T08:00:02+08:00","sceneName":"医院","ambiguous":false}');
+      const resolver = new TestResolver();
+      resolver.result = { status: SceneResolveStatus.NOT_FOUND, candidates: [] };
+      const outcome = await new DefaultAIService(new FakeAIModelProvider(fixtures), resolver).parseReminder('input', context);
+      expect(outcome.status).assertEqual(AIParseStatus.READY);
+      expect(outcome.draft?.triggerType).assertEqual(TriggerType.TIME);
+      expect(outcome.draft?.sceneId).assertUndefined();
+      expect(outcome.draft?.sceneName).assertUndefined();
+      // 地点留回内容，不丢信息
+      expect(outcome.draft?.content.includes('医院')).assertTrue();
+      expect(outcome.draft?.content.includes('体检')).assertTrue();
+      expect(outcome.draft?.triggerTime).assertEqual(2000);
+    });
+    it('downgrades BOTH to TIME on ambiguous scene without losing content', 0, async () => {
+      const fixtures = new Map<string, string>();
+      fixtures.set('input', '{"content":"开会","triggerType":"BOTH","triggerTime":"1970-01-01T08:00:02+08:00","sceneName":"实验室","ambiguous":false}');
+      const resolver = new TestResolver();
+      resolver.result = { status: SceneResolveStatus.AMBIGUOUS, candidates: [{ id: 'a', name: '实验室' }, { id: 'b', name: '实验室' }] };
+      const outcome = await new DefaultAIService(new FakeAIModelProvider(fixtures), resolver).parseReminder('input', context);
+      expect(outcome.status).assertEqual(AIParseStatus.READY);
+      expect(outcome.draft?.triggerType).assertEqual(TriggerType.TIME);
+      expect(outcome.draft?.content.includes('实验室')).assertTrue();
+    });
+    it('keeps BOTH unchanged when scene resolves normally', 0, async () => {
+      const fixtures = new Map<string, string>();
+      fixtures.set('input', '{"content":"带电脑","triggerType":"BOTH","triggerTime":"1970-01-01T08:00:02+08:00","sceneName":"实验室","ambiguous":false}');
+      const resolver = new TestResolver();
+      const outcome = await new DefaultAIService(new FakeAIModelProvider(fixtures), resolver).parseReminder('input', context);
+      expect(outcome.status).assertEqual(AIParseStatus.READY);
+      expect(outcome.draft?.triggerType).assertEqual(TriggerType.BOTH);
+      expect(outcome.draft?.sceneId).assertEqual('lab-1');
+      expect(outcome.draft?.content).assertEqual('带电脑');
+    });
     it('contains unexpected provider exception', 0, async () => {
       const outcome = await new DefaultAIService(new ThrowingProvider(), new TestResolver()).parseReminder('input', context);
       expect(outcome.status).assertEqual(AIParseStatus.FAILED);

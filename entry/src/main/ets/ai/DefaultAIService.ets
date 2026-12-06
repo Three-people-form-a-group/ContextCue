@@ -1,6 +1,7 @@
 import { AIParseContext, AIService } from './contract/AIService';
 import { mapAIParsedReminder } from './mapper/ReminderMapper';
 import { AIParseIssue, AIParseIssueCode, AIParseOutcome, AIParseStatus } from './model/AIParseResult';
+import { AIParsedReminder } from './model/AIParsedReminder';
 import { AIModelProvider, AIProviderResult } from './provider/AIModelProvider';
 import { parseAIResponse } from './parser/AIResponseParser';
 import { validateAIParsedReminder } from './validator/AIParseValidator';
@@ -85,16 +86,33 @@ export class DefaultAIService implements AIService {
       return outcome(AIParseStatus.NEEDS_CONFIRMATION, validationIssues);
     }
     let scene: SceneCandidate | undefined;
-    if (parsed.value.triggerType === TriggerType.LOCATION || parsed.value.triggerType === TriggerType.BOTH) {
+    let effective: AIParsedReminder = parsed.value;
+    if (effective.triggerType === TriggerType.LOCATION || effective.triggerType === TriggerType.BOTH) {
       try {
-        const resolution = await this.sceneResolver.resolveByName(parsed.value.sceneName as string);
-        if (resolution.status !== SceneResolveStatus.RESOLVED || resolution.match === undefined ||
-          resolution.match.id.trim().length === 0) {
-          // 地点没解析出来也回一个“部分 draft”：内容、提醒方式和时间仍可预填，
+        const sceneName: string = (effective.sceneName ?? '').trim();
+        const resolution = await this.sceneResolver.resolveByName(sceneName);
+        if (resolution.status === SceneResolveStatus.RESOLVED && resolution.match !== undefined &&
+          resolution.match.id.trim().length > 0) {
+          scene = resolution.match;
+        } else if (effective.triggerType === TriggerType.BOTH) {
+          // 有明确时间但地点没匹配上：自动降级为纯时间提醒，把地点留回内容，
+          // 不让"没存过地点"卡住一条本来能创建的提醒。
+          const mergedContent: string = sceneName.length === 0 || effective.content.includes(sceneName)
+            ? effective.content
+            : `${effective.content}（${sceneName}）`;
+          effective = {
+            content: mergedContent,
+            triggerType: TriggerType.TIME,
+            triggerTime: effective.triggerTime,
+            sceneName: null,
+            ambiguous: effective.ambiguous
+          };
+        } else {
+          // 纯地点提醒找不到地点时才需要用户确认：内容、提醒方式和时间仍预填，
           // 编辑台再用地点名引导用户选择或新建场景。
-          const partial: CreateReminderInput = mapAIParsedReminder(parsed.value, undefined);
-          if (parsed.value.sceneName !== null) {
-            partial.sceneName = parsed.value.sceneName;
+          const partial: CreateReminderInput = mapAIParsedReminder(effective, undefined);
+          if (effective.sceneName !== null) {
+            partial.sceneName = effective.sceneName;
           }
           const message: string = resolution.status === SceneResolveStatus.AMBIGUOUS
             ? '有多个同名地点，请在下面选择具体地点'
@@ -110,12 +128,11 @@ export class DefaultAIService implements AIService {
             }]
           };
         }
-        scene = resolution.match;
       } catch (_) {
         return outcome(AIParseStatus.FAILED, [issue(AIParseIssueCode.SCENE_RESOLVER_ERROR, 'sceneName', true)]);
       }
     }
-    const draft = mapAIParsedReminder(parsed.value, scene);
+    const draft = mapAIParsedReminder(effective, scene);
     const modelErrors = validateCreateReminderInput(draft, context.now);
     if (modelErrors.length > 0) {
       return outcome(AIParseStatus.NEEDS_CONFIRMATION, [issue(AIParseIssueCode.AMBIGUOUS_RESULT, modelErrors[0].field, false)]);

@@ -360,10 +360,31 @@ export struct ReminderEditPage {
     this.nlMessage = '';
     this.nlRetryable = false;
     try {
+      // 把已保存地点注入解析上下文：提示词里给出列表，服务层再按匹配结果兜底，
+      // 未保存地点的“时间+地点”会自动降级为纯时间提醒而不是卡在确认上。
+      let savedSceneNames: string[] | undefined = undefined;
+      const sceneService: LocationSceneService | undefined = this.sceneService();
+      if (sceneService !== undefined) {
+        try {
+          const savedScenes: Scene[] = await sceneService.list();
+          const names: string[] = [];
+          for (let i = 0; i < savedScenes.length; i++) {
+            const name: string = savedScenes[i].name.trim();
+            if (name.length > 0) {
+              names.push(name);
+            }
+          }
+          savedSceneNames = names;
+        } catch (_) {
+          // 地点列表读不到不影响解析本身：提示词按“暂无已保存地点”处理，
+          // 服务层降级逻辑仍能兜住未保存地点。
+        }
+      }
       const outcome: AIParseOutcome = await getAppServices().aiService.parseReminder(text, {
         now: Date.now(),
         timeZone: 'Asia/Shanghai',
-        locale: 'zh-CN'
+        locale: 'zh-CN',
+        savedSceneNames: savedSceneNames
       });
       this.applyParsed(outcome);
     } catch (_) {

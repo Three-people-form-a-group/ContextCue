@@ -42,6 +42,17 @@ export default function zhipuAIProviderTest() {
       expect(nowText.includes('Asia/Shanghai')).assertTrue();
       expect(nowText.startsWith('2')).assertTrue();
     });
+    it('injects saved scene names into the prompt with fallback text', 0, () => {
+      const withScenes = buildParseSystemPrompt({
+        now: context.now, timeZone: context.timeZone, locale: context.locale,
+        savedSceneNames: [' 实验室 ', '', '家']
+      });
+      expect(withScenes.includes('用户已保存的地点列表：[实验室、家]')).assertTrue();
+      expect(withScenes.includes('triggerType 设为 "TIME"')).assertTrue();
+      expect(withScenes.includes('完整保留在 content 中')).assertTrue();
+      const withoutScenes = buildParseSystemPrompt(context);
+      expect(withoutScenes.includes('（暂无已保存地点）')).assertTrue();
+    });
     it('sends model, temperature and user text through the chat client', 0, async () => {
       const fixture = '{"content":"带电脑","triggerType":"BOTH","triggerTime":"2026-11-16T14:00:00+08:00","sceneName":"实验室","ambiguous":false}';
       const client = new ScriptedChatClient((_request: AIChatRequest): AIChatResult => {

@@ -105,19 +105,6 @@ export struct TimetableImportGuide {
     .border({ width: { bottom: StyleConstants.HAIRLINE_HEIGHT }, color: Theme.rule(this.uiMode) })
   }
 
-  private isExpanded(kind: string): boolean {
-    if (kind === 'fields') {
-      return this.showFields;
-    }
-    if (kind === 'howto') {
-      return this.showHowTo;
-    }
-    if (kind === 'after') {
-      return this.showAfter;
-    }
-    return this.showErrors;
-  }
-
   private toggle(kind: string): void {
     if (kind === 'fields') {
       this.showFields = !this.showFields;
@@ -138,7 +125,12 @@ export struct TimetableImportGuide {
         .fontWeight(900)
         .fontColor(Theme.text(this.uiMode))
       Blank()
-      Text(this.isExpanded(kind) ? '收起 ›' : '展开 ›')
+      // 直接在 builder 内读 @State：通过方法间接读在某些 ArkUI 版本上不会登记依赖，
+      // 会出现“点了展开但文字/内容不变”的假死状态
+      Text((kind === 'fields' ? this.showFields
+        : kind === 'howto' ? this.showHowTo
+        : kind === 'after' ? this.showAfter
+        : this.showErrors) ? '收起 ›' : '展开 ›')
         .fontSize(11)
         .fontWeight(FontWeight.Bold)
         .fontColor(Theme.accent(this.uiMode))
@@ -227,7 +219,7 @@ export struct TimetableImportGuide {
             } else {
               this.Body('本应用不直接登录教务系统。JSON 文件需要按下面结构整理；可以先点底部的「填入示例并预览」，再按同样的结构改成自己的课程。')
               Row({ space: 8 }) {
-                Text('最小示例')
+                Text(this.showExampleFull ? '完整示例' : '最小示例')
                   .fontSize(11)
                   .fontWeight(900)
                   .fontColor(Theme.text(this.uiMode))
@@ -247,29 +239,42 @@ export struct TimetableImportGuide {
               .width('100%')
               .margin({ top: 10, bottom: 6 })
               .alignItems(VerticalAlign.Center)
-              this.CodeBlock(this.showExampleFull ? this.fullJson() : this.minimalJson())
+              // 不把状态算好的文本传给 @Builder：按值传参在状态变化时不会刷新。
+              // 直接写在 build 里，切换“完整示例”才会真的换内容。
+              Text(this.showExampleFull ? this.fullJson() : this.minimalJson())
+                .fontSize(10)
+                .fontFamily('monospace')
+                .lineHeight(16)
+                .fontColor(Theme.text(this.uiMode))
+                .padding(10)
+                .backgroundColor(Theme.subtleBg(this.uiMode))
+                .width('100%')
+                .wordBreak(WordBreak.BREAK_ALL)
+                .copyOption(CopyOptions.LocalDevice)
             }
 
             this.ToggleRow(this.isCsvLike() ? '列名与格式' : '字段说明', 'fields')
-            if (this.isCsvLike()) {
-              this.FieldRow('课程名称', '必填。表头也可以叫 课程名 / 课程 / 名称')
-              this.FieldRow('星期', '必填。1–7 或 周一…周日 / 星期一…星期日')
-              this.FieldRow('开始时间 / 结束时间', 'HH:mm，例如 08:00；与节次列二选一')
-              this.FieldRow('开始节次 / 结束节次', '第几节，例如 3 / 4；用课表页「作息」换算成时间')
-              this.FieldRow('周次', '必填。1-16、1,3,5、1-16单周、1-4周,6-16周(双) 都支持')
-              this.FieldRow('教室 / 老师', '选填。表头叫 上课地点 / 教室名称 / 地点、上课教师 / 教师 / 老师')
-              this.FieldRow('表头识别不了', '导入页会显示列映射，手动把每一列指到对应字段')
-            } else {
-              this.FieldRow('semesterName', '学期名称，字符串，必填')
-              this.FieldRow('anchorDate', '锚点日期，YYYY-MM-DD，必填')
-              this.FieldRow('anchorWeek', '这个日期是第几周，整数，必填')
-              this.FieldRow('courses', '课程数组，至少一门，必填')
-              this.FieldRow('name', '课程名，必填')
-              this.FieldRow('dayOfWeek', '1 = 周一 … 7 = 周日')
-              this.FieldRow('startTime / endTime', 'HH:mm，结束必须晚于开始')
-              this.FieldRow('weeks', '周次数组，例如 [1,2,3,4]；从 1 开始')
-              this.FieldRow('teacher / location', '选填；教室会拼进提醒内容')
-              this.FieldRow('schedule', '可选；firstStart、duration、breakMinutes')
+            if (this.showFields) {
+              if (this.isCsvLike()) {
+                this.FieldRow('课程名称', '必填。表头也可以叫 课程名 / 课程 / 名称')
+                this.FieldRow('星期', '必填。1–7 或 周一…周日 / 星期一…星期日')
+                this.FieldRow('开始时间 / 结束时间', 'HH:mm，例如 08:00；与节次列二选一')
+                this.FieldRow('开始节次 / 结束节次', '第几节，例如 3 / 4；用课表页「作息」换算成时间')
+                this.FieldRow('周次', '必填。1-16、1,3,5、1-16单周、1-4周,6-16周(双) 都支持')
+                this.FieldRow('教室 / 老师', '选填。表头叫 上课地点 / 教室名称 / 地点、上课教师 / 教师 / 老师')
+                this.FieldRow('表头识别不了', '导入页会显示列映射，手动把每一列指到对应字段')
+              } else {
+                this.FieldRow('semesterName', '学期名称，字符串，必填')
+                this.FieldRow('anchorDate', '锚点日期，YYYY-MM-DD，必填')
+                this.FieldRow('anchorWeek', '这个日期是第几周，整数，必填')
+                this.FieldRow('courses', '课程数组，至少一门，必填')
+                this.FieldRow('name', '课程名，必填')
+                this.FieldRow('dayOfWeek', '1 = 周一 … 7 = 周日')
+                this.FieldRow('startTime / endTime', 'HH:mm，结束必须晚于开始')
+                this.FieldRow('weeks', '周次数组，例如 [1,2,3,4]；从 1 开始')
+                this.FieldRow('teacher / location', '选填；教室会拼进提醒内容')
+                this.FieldRow('schedule', '可选；firstStart、duration、breakMinutes')
+              }
             }
 
             this.ToggleRow('导入后会怎样', 'after')

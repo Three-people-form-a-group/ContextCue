@@ -14,6 +14,7 @@ import { Reminder } from '../model/Reminder';
 import { ReminderSource, ReminderStatus, TriggerType } from '../model/ReminderEnums';
 import { getAppServices } from '../app/AppServiceRegistry';
 import { RefreshSignal } from '../common/RefreshSignal';
+import { hapticTap } from '../common/Haptics';
 import {
   formatClockText,
   formatLeadMinutes,
@@ -172,6 +173,7 @@ export struct ReminderDetailPage {
           })
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
       }
       .width('100%')
@@ -521,6 +523,7 @@ export struct ReminderDetailPage {
       });
       return;
     }
+    hapticTap();
     RefreshSignal.bump();
     await this.refreshFromStore();
     this.getUIContext().getPromptAction().showToast({ message: '已恢复为待办' });
@@ -535,6 +538,7 @@ export struct ReminderDetailPage {
       });
       return;
     }
+    hapticTap();
     RefreshSignal.bump();
     await this.refreshFromStore();
     this.getUIContext().getPromptAction().showToast({ message: '已暂停提醒' });
@@ -564,6 +568,7 @@ export struct ReminderDetailPage {
       });
       return;
     }
+    hapticTap();
     RefreshSignal.bump();
     await this.refreshFromStore();
     this.getUIContext().getPromptAction().showToast({ message: '已恢复提醒' });
@@ -624,6 +629,7 @@ export struct ReminderDetailPage {
           bottomLeft: 0,
           bottomRight: StyleConstants.RADIUS_MD
         })
+        .clickEffect({ level: ClickEffectLevel.MIDDLE, scale: 0.97 })
         .onClick(() => {
           this.pathStack.pushPathByName(RouterConstants.PAGE_REMINDER_EDIT,
             new ReminderEditNavParam(RouterConstants.EDIT_MODE_EDIT, this.card.id));
@@ -641,6 +647,7 @@ export struct ReminderDetailPage {
           .height(StyleConstants.TOUCH_TARGET_MIN)
           .padding({ left: StyleConstants.SPACE_LG, right: StyleConstants.SPACE_LG })
           .textAlign(TextAlign.Center)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
           .onClick(() => {
             this.confirmPause();
           })
@@ -654,6 +661,7 @@ export struct ReminderDetailPage {
         .height(StyleConstants.TOUCH_TARGET_MIN)
         .padding({ left: StyleConstants.SPACE_LG, right: StyleConstants.SPACE_LG })
         .textAlign(TextAlign.Center)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
         .onClick(() => {
           this.confirmDelete();
         })

@@ -11,6 +11,7 @@ import { CourseDraft, TimetableDraft } from '../timetable/model/TimetableTypes';
 import { RefreshSignal } from '../common/RefreshSignal';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
+import { hapticTap } from '../common/Haptics';
 import { CourseDetailSheet } from './CourseDetailSheet';
 import { CourseEditSheet } from './CourseEditSheet';
 import { TimetableImportSheet } from './TimetableImportSheet';
@@ -52,6 +53,8 @@ export struct TimetableView {
   @State selectedWeek: number = 1;
   @State selectedDay: number = 1;
   @State mode: string = MODE_WEEK;
+  /** 左右滑到课程表边界时的回弹位移 */
+  @State edgeNudgeX: number = 0;
   /** 从 TimetableService 读来的课程 */
   @State courses: TimetableCourse[] = [];
   /** 由课程时间推导出的表格行 */
@@ -567,6 +570,34 @@ export struct TimetableView {
     } else {
       this.shiftDay(-1);
     }
+  }
+
+  /** 周览看周次、单日看日期，判断还能不能继续往右/往左 */
+  private canSwipeNext(): boolean {
+    if (this.mode === MODE_WEEK) {
+      return this.selectedWeek < this.totalWeeks;
+    }
+    return this.selectedDay < 7 || this.selectedWeek < this.totalWeeks;
+  }
+
+  private canSwipePrev(): boolean {
+    if (this.mode === MODE_WEEK) {
+      return this.selectedWeek > 1;
+    }
+    return this.selectedDay > 1 || this.selectedWeek > 1;
+  }
+
+  /** 已经到边界：内容朝手势方向轻推一下再弹回，明确告诉用户“到头了” */
+  private nudgeHorizontal(direction: number): void {
+    hapticTap();
+    this.getUIContext().animateTo({ duration: 110, curve: Curve.EaseOut }, () => {
+      this.edgeNudgeX = direction * 14;
+    });
+    setTimeout(() => {
+      this.getUIContext().animateTo({ duration: 260, curve: Curve.Friction }, () => {
+        this.edgeNudgeX = 0;
+      });
+    }, 110);
   }
 
   /** 进入单日视图后把时间轴滚到第一节课，避免每次都从 06:00 的空白看起 */
@@ -1155,9 +1186,17 @@ export struct TimetableView {
             return;
           }
           if (event.offsetX <= -48) {
-            this.swipeNext();
+            if (this.canSwipeNext()) {
+              this.swipeNext();
+            } else {
+              this.nudgeHorizontal(-1);
+            }
           } else if (event.offsetX >= 48) {
-            this.swipePrev();
+            if (this.canSwipePrev()) {
+              this.swipePrev();
+            } else {
+              this.nudgeHorizontal(1);
+            }
           }
         })
     )
@@ -1454,8 +1493,10 @@ export struct TimetableView {
           }, (day: number) => `col-${day}`)
         }
         .width('100%')
+        .translate({ x: this.edgeNudgeX })
       }
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .layoutWeight(1)
     }
     .width('100%')
@@ -1520,6 +1561,7 @@ export struct TimetableView {
       color: this.edge(course)
     })
     .position({ y: this.courseTop(course) })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
     .onClick(() => {
       this.detailCourse = course;
       this.showDetail = true;
@@ -1671,8 +1713,10 @@ export struct TimetableView {
         .height(this.gridHeight())
       }
       .width('100%')
+      .translate({ x: this.edgeNudgeX })
     }
     .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
     .layoutWeight(1)
   }
 
@@ -1715,6 +1759,7 @@ export struct TimetableView {
       color: this.edge(course)
     })
     .position({ y: this.blockTop(course) })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
     .onClick(() => {
       this.detailCourse = course;
       this.showDetail = true;

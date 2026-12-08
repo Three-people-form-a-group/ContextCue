@@ -418,6 +418,7 @@ export struct ScheduleCalibratorSheet {
           .padding({ top: 10, bottom: 14 })
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
         .width('100%')
       }

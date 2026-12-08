@@ -1018,6 +1018,7 @@ export struct DoodleSheet {
             .alignItems(HorizontalAlign.Start)
           }
           .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring)
           .layoutWeight(1)
           .width('100%')
         }

@@ -700,6 +700,14 @@ export struct SettingsPage {
         .onClick(() => {
           this.showAiConfig = true;
         })
+
+        // AI 生成内容显式标识：说明自然语言解析的结果由 AI 生成，须经用户确认
+        Text('本功能的解析结果由第三方大模型（AI）生成，仅供预填参考，须经您确认后才会创建提醒。')
+          .fontSize(StyleConstants.FONT_SECTION_INDEX)
+          .fontColor(Theme.sub(this.uiMode))
+          .maxLines(3)
+          .width('100%')
+          .padding({ bottom: StyleConstants.SPACE_MD })
       }
       .width('100%')
       .padding({ left: 60 })

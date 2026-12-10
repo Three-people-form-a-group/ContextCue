@@ -420,14 +420,14 @@ export struct ReminderEditPage {
       this.saveError = '';
     }
     if (outcome.status === AIParseStatus.READY) {
-      this.nlMessage = '已提取，请核对下面的内容、提醒方式' +
+      this.nlMessage = 'AI 已生成解析结果，请核对下面的内容、提醒方式' +
         (this.timeRelevant() ? '、时间' : '') + (this.placeRelevant() ? '、地点' : '');
       this.nlRetryable = false;
     } else if (outcome.status === AIParseStatus.NEEDS_CONFIRMATION) {
-      this.nlMessage = issuesText === '' ? '已提取部分信息，请补充确认' : `需要确认：${issuesText}`;
+      this.nlMessage = issuesText === '' ? 'AI 已生成部分结果，请补充确认' : `AI 结果需要确认：${issuesText}`;
       this.nlRetryable = true;
     } else {
-      this.nlMessage = issuesText === '' ? '没能理解这句话，换个说法再试试' : issuesText;
+      this.nlMessage = issuesText === '' ? 'AI 没能理解这句话，换个说法再试试' : issuesText;
       this.nlRetryable = true;
     }
   }
@@ -973,7 +973,21 @@ export struct ReminderEditPage {
     Row({ space: StyleConstants.SPACE_MD }) {
       this.SectionNumber('nl')
       Column({ space: StyleConstants.SPACE_XS }) {
-        this.SectionHead('自然语言解析', 'nl')
+        Row({ space: StyleConstants.SPACE_MD }) {
+          this.SectionHead('自然语言解析', 'nl')
+          // AI 生成内容显式标识：按《人工智能生成合成内容标识办法》要求明示来源
+          Text('AI 生成')
+            .fontSize(StyleConstants.FONT_SECTION_INDEX)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Theme.accent(this.uiMode))
+            .border({ width: 1, radius: 4 }, )
+            .borderColor(Theme.accent(this.uiMode))
+            .borderRadius(4)
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .margin({ top: 2 })
+        }
+        .alignItems(VerticalAlign.Top)
+        .width('100%')
 
         TextArea({
           placeholder: '例如：明天下午五点去图书馆还书',
@@ -1014,7 +1028,7 @@ export struct ReminderEditPage {
             })
           Text(this.nlMessage !== ''
             ? this.nlMessage
-            : '把一句话解析成时间、地点和事件，结果可以在下面微调')
+            : '由 AI 生成解析结果：把一句话解析成时间、地点和事件，结果可以在下面微调')
             .fontSize(10)
             .fontColor(this.nlRetryable ? Theme.alert(this.uiMode) : Theme.sub(this.uiMode))
             .layoutWeight(1)

@@ -64,7 +64,7 @@ export function reminderTypeText(r: Reminder): string {
 
 export function reminderSourceText(r: Reminder): string {
   if (r.source === ReminderSource.AI) {
-    return 'AI 解析';
+    return 'AI 生成';
   }
   if (r.source === ReminderSource.TIMETABLE) {
     return '课表导入';

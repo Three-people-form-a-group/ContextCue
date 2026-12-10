@@ -1,6 +1,7 @@
 import { promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
+import { BUILD_MODE_NAME } from '../../../../build/default/generated/profile/default/BuildProfile';
 import { ensureNotificationEnabled } from '../common/NotificationPermission';
 import { NotifyPref } from '../common/NotifyPref';
 import { StyleConstants } from '../common/StyleConstants';
@@ -192,6 +193,11 @@ export struct ReminderEditPage {
     }
   }
 
+  /** 发布构建组装的是规则式解析：自然语言入口保留（离线可用），但不属于 AI。 */
+  private nlAvailable(): boolean {
+    return this.aiConfigured() || (BUILD_MODE_NAME as string) === 'release';
+  }
+
   /** 编辑模式：按 id 从服务读最新提醒填表（导航参数只带 id） */
   private async loadOriginal(): Promise<void> {
     const result = await getAppServices().reminderService.findById(this.originalId);
@@ -350,7 +356,7 @@ export struct ReminderEditPage {
       this.nlRetryable = false;
       return;
     }
-    if (!this.aiConfigured()) {
+    if (!this.nlAvailable()) {
       // 没配真实模型时不再用内置样例假装解析，直接告诉用户当前能力边界
       this.nlMessage = '还没有配置 AI，自然语言解析不可用。请到 设置 → AI 与辅助 → AI 配置';
       this.nlRetryable = false;
@@ -419,15 +425,17 @@ export struct ReminderEditPage {
       this.sourceFromAi = true;
       this.saveError = '';
     }
+    // 发布构建是规则式解析，文案不提 AI；调试构建带 AI 显式标识
+    const aiPrefix: string = (BUILD_MODE_NAME as string) === 'release' ? '' : 'AI ';
     if (outcome.status === AIParseStatus.READY) {
-      this.nlMessage = 'AI 已生成解析结果，请核对下面的内容、提醒方式' +
+      this.nlMessage = `${aiPrefix}已生成解析结果，请核对下面的内容、提醒方式` +
         (this.timeRelevant() ? '、时间' : '') + (this.placeRelevant() ? '、地点' : '');
       this.nlRetryable = false;
     } else if (outcome.status === AIParseStatus.NEEDS_CONFIRMATION) {
-      this.nlMessage = issuesText === '' ? 'AI 已生成部分结果，请补充确认' : `AI 结果需要确认：${issuesText}`;
+      this.nlMessage = issuesText === '' ? `${aiPrefix}已生成部分结果，请补充确认` : `${aiPrefix}结果需要确认：${issuesText}`;
       this.nlRetryable = true;
     } else {
-      this.nlMessage = issuesText === '' ? 'AI 没能理解这句话，换个说法再试试' : issuesText;
+      this.nlMessage = issuesText === '' ? `${aiPrefix}没能理解这句话，换个说法再试试` : issuesText;
       this.nlRetryable = true;
     }
   }
@@ -974,17 +982,19 @@ export struct ReminderEditPage {
       this.SectionNumber('nl')
       Column({ space: StyleConstants.SPACE_XS }) {
         Row({ space: StyleConstants.SPACE_MD }) {
-          this.SectionHead('自然语言解析', 'nl')
-          // AI 生成内容显式标识：按《人工智能生成合成内容标识办法》要求明示来源
-          Text('AI 生成')
-            .fontSize(StyleConstants.FONT_SECTION_INDEX)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(Theme.accent(this.uiMode))
-            .border({ width: 1, radius: 4 }, )
-            .borderColor(Theme.accent(this.uiMode))
-            .borderRadius(4)
-            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-            .margin({ top: 2 })
+          this.SectionHead('智能解析', 'nl')
+          if ((BUILD_MODE_NAME as string) !== 'release') {
+            // AI 生成内容显式标识：按《人工智能生成合成内容标识办法》要求明示来源。
+            // 发布构建走规则式解析，无 AI 参与，不显示该标识。
+            Text('AI 生成')
+              .fontSize(StyleConstants.FONT_SECTION_INDEX)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(Theme.accent(this.uiMode))
+              .borderColor(Theme.accent(this.uiMode))
+              .borderRadius(4)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .margin({ top: 2 })
+          }
         }
         .alignItems(VerticalAlign.Top)
         .width('100%')
@@ -1028,7 +1038,9 @@ export struct ReminderEditPage {
             })
           Text(this.nlMessage !== ''
             ? this.nlMessage
-            : '由 AI 生成解析结果：把一句话解析成时间、地点和事件，结果可以在下面微调')
+            : ((BUILD_MODE_NAME as string) === 'release'
+              ? '把一句话解析成时间、地点和事件，结果可以在下面微调（离线可用）'
+              : '由 AI 生成解析结果：把一句话解析成时间、地点和事件，结果可以在下面微调'))
             .fontSize(10)
             .fontColor(this.nlRetryable ? Theme.alert(this.uiMode) : Theme.sub(this.uiMode))
             .layoutWeight(1)

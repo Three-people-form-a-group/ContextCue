@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { BUILD_MODE_NAME } from '../../../../build/default/generated/profile/default/BuildProfile';
 import { AIProviderConfig } from '../ai/provider/AIProviderConfig';
 import { FakeAIModelProvider } from '../ai/provider/FakeAIModelProvider';
 import { OhosAIChatClient } from '../ai/provider/OhosAIChatClient';
@@ -86,6 +87,11 @@ export function createIntegratedServices(config: AIProviderConfig | undefined,
 
   let locationAdapter: LocationReminderAdapter | undefined = undefined;
 
+  // 发布构建（BUILD_MODE_NAME=release）用规则式解析，包内不激活任何大模型调用；
+  // 调试构建保留 Zhipu/Fake Provider 的完整 AI 链路。BUILD_MODE_NAME 由 hvigor
+  // 按构建模式生成，比较前先放宽成 string 避免 debug 构建下的类型收窄报错。
+  const isRelease: boolean = (BUILD_MODE_NAME as string) === 'release';
+
   const aiProvider = config === undefined
     ? new FakeAIModelProvider(buildDevFixtures())
     : new ZhipuAIModelProvider(config, new OhosAIChatClient());
@@ -117,12 +123,13 @@ export function createIntegratedServices(config: AIProviderConfig | undefined,
     sceneResolver: catalog,
     sceneService: sceneService,
     aiProvider: aiProvider,
-    aiConfigured: config !== undefined,
+    aiConfigured: config !== undefined && !isRelease,
+    useRuleBasedParser: isRelease,
     now: now,
     newId: newId
   });
-  hilog.info(0x0000, 'ContextCue', 'AI provider: %{public}s',
-    config === undefined ? 'Fake(dev fixtures)' : 'Zhipu(GLM)');
+  hilog.info(0x0000, 'ContextCue', 'parse service: %{public}s',
+    isRelease ? 'rule-based(release)' : (config === undefined ? 'DefaultAIService+Fake(dev fixtures)' : 'DefaultAIService+Zhipu(GLM)'));
 
   const adapter = locationAdapter;
   if (adapter !== undefined) {

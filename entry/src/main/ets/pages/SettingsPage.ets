@@ -2,6 +2,7 @@ import { StyleConstants } from '../common/StyleConstants';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
 import { RouterConstants, SceneManageNavParam } from '../common/RouterConstants';
+import { BUILD_MODE_NAME } from '../../../../build/default/generated/profile/default/BuildProfile';
 import { TopBar } from '../components/TopBar';
 import { getAppServices } from '../app/AppServiceRegistry';
 import { notificationManager } from '@kit.NotificationKit';
@@ -665,6 +666,8 @@ export struct SettingsPage {
   @Builder
   AiSection() {
     Column() {
+      // 发布构建不激活大模型解析：整个 AI 配置区块隐藏（智能解析离线可用，无需配置）
+      if ((BUILD_MODE_NAME as string) !== 'release') {
       this.SectionHeader('03', 'AI 与辅助')
       Column() {
         Row({ space: StyleConstants.SPACE_MD }) {
@@ -711,6 +714,7 @@ export struct SettingsPage {
       }
       .width('100%')
       .padding({ left: 60 })
+      }
     }
     .width('100%')
   }

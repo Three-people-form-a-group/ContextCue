@@ -1,5 +1,6 @@
 import { AIService } from '../ai/contract/AIService';
 import { DefaultAIService } from '../ai/DefaultAIService';
+import { RuleBasedParseService } from '../ai/RuleBasedParseService';
 import { AIModelProvider } from '../ai/provider/AIModelProvider';
 import { ReminderRepository } from '../repository/ReminderRepository';
 import { ReminderService } from '../service/ReminderService';
@@ -45,6 +46,8 @@ export interface AppServiceDependencies {
   aiProvider: AIModelProvider;
   /** 真实模型是否为 Zhipu(GLM)；开发组合的 Fake 不设置。 */
   aiConfigured?: boolean;
+  /** 发布构建用规则式解析替代大模型解析；缺省（调试构建）走 DefaultAIService。 */
+  useRuleBasedParser?: boolean;
   now: () => number;
   newId: () => string;
 }
@@ -71,7 +74,10 @@ export function createAppServices(dependencies: AppServiceDependencies): AppServ
     dependencies.now, dependencies.newId);
   const timetableService = new TimetableService(dependencies.timetableRepository, service, dependencies.now);
   const coordinator = new TriggerCoordinator(service, locationPort, dependencies.notificationPort, dependencies.now);
-  const aiService = new DefaultAIService(dependencies.aiProvider, dependencies.sceneResolver);
+  // 发布构建组装规则式解析（无模型依赖）；调试构建保留 DefaultAIService + Provider
+  const aiService: AIService = dependencies.useRuleBasedParser === true
+    ? new RuleBasedParseService(dependencies.sceneResolver)
+    : new DefaultAIService(dependencies.aiProvider, dependencies.sceneResolver);
   events.bind(coordinator);
   return {
     reminderService: service,

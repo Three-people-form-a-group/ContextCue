@@ -17,6 +17,7 @@ import reminderMapperTest from './ReminderMapper.test';
 import aiServiceTest from './AIService.test';
 import aiWorkflowIntegrationTest from './AIWorkflowIntegration.test';
 import aiEvalCorpusTest from './AIEvalCorpus.test';
+import ruleBasedParseTest from './RuleBasedParse.test';
 import timetableParseTest from './TimetableParse.test';
 import timetableServiceTest from './TimetableService.test';
 import appServicesTest from './AppServices.test';
@@ -42,6 +43,7 @@ export default function testsuite() {
   aiServiceTest();
   aiWorkflowIntegrationTest();
   aiEvalCorpusTest();
+  ruleBasedParseTest();
   timetableParseTest();
   timetableServiceTest();
   appServicesTest();

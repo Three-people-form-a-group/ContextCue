@@ -719,10 +719,15 @@ export struct SettingsPage {
     .width('100%')
   }
 
+  /** AI 区块仅在调试构建显示：发布构建的「关于」编号跟着顺延，不能写死 */
+  private aboutSectionNumber(): string {
+    return (BUILD_MODE_NAME as string) === 'release' ? '03' : '04';
+  }
+
   @Builder
   AboutSection() {
     Column() {
-      this.SectionHeader('04', '关于 ContextCue')
+      this.SectionHeader(this.aboutSectionNumber(), '关于 ContextCue')
       Column() {
         SettingValueRow({
           label: '版本',

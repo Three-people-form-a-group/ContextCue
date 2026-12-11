@@ -504,6 +504,7 @@ export struct TimetableImportSheet {
           .padding({ top: 10, bottom: 12 })
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
         .width('100%')
       }
@@ -1034,6 +1035,7 @@ export struct TimetableImportSheet {
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .width('100%')
       .height(32)
     }

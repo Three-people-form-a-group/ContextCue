@@ -95,6 +95,7 @@ export struct PaperPickerSheet {
           .width('100%')
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .constraintSize({ maxHeight: 320 })
       }
       .width('100%')

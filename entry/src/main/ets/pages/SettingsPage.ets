@@ -340,6 +340,7 @@ export struct SettingsPage {
         })
       }
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .layoutWeight(1)
     }
     .width('100%')

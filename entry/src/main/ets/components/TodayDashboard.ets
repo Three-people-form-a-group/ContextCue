@@ -18,6 +18,7 @@ import { OtterSlot } from './OtterSlot';
 import { EmptyState } from './EmptyState';
 import { UiMode } from '../common/UiMode';
 import { Theme } from '../common/Theme';
+import { hapticTap } from '../common/Haptics';
 import { RefreshSignal } from '../common/RefreshSignal';
 import { PaperStyle } from '../common/PaperStyle';
 import { PaperStore } from '../common/PaperStore';
@@ -304,6 +305,7 @@ export struct TodayDashboard {
         })
       }
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .width('100%')
       .height('100%')
       .backgroundColor(Theme.bg(this.uiMode))
@@ -633,6 +635,7 @@ export struct TodayDashboard {
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: this.minimalIndent(item), right: 0, top: 10, bottom: 10 })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
     .onClick(() => this.goDetail(item))
 
     // 细线跟着文字的缩进走，而不是横贯整行
@@ -700,6 +703,7 @@ export struct TodayDashboard {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
       .onClick(() => this.goDetail(item))
 
       this.DoneCircle(item)
@@ -746,8 +750,10 @@ export struct TodayDashboard {
     }
     .width(32)
     .height(32)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.88 })
     .onClick(() => {
       // 已完成 → 取消完成；未完成 → 播放打勾动画后完成
+      hapticTap();
       if (isCompleted(item)) {
         this.restoreItem(item);
       } else {
@@ -901,6 +907,7 @@ export struct TodayDashboard {
             .rotate({ angle: index % 2 === 0 ? -0.8 : 0.7 })
             .offset({ x: index % 2 === 0 ? 0 : -4 })
             .opacity(this.struckId === item.id ? 0.45 : 1)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
             .onClick(() => {
               // 便签本身可点：进详情（长按刚结束时这次点击会被 goDetail 吞掉）
               this.goDetail(item);
@@ -908,6 +915,7 @@ export struct TodayDashboard {
             .parallelGesture(
               LongPressGesture()
                 .onAction(() => {
+                  hapticTap();
                   this.longPressAt = Date.now();
                   this.doodleItemId = item.id;
                   this.doodlePaper = PaperStore.paperOf(item.id);
@@ -1201,6 +1209,7 @@ export struct TodayDashboard {
           .height(46)
           .backgroundImage(this.uiMode === UiMode.JOURNAL ? $r('app.media.ticket_salt') : undefined)
           .backgroundImageSize({ width: '100%', height: '100%' })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
           .onClick(() => {
             this.pathStack.pushPathByName(RouterConstants.PAGE_REMINDER_EDIT,
               new ReminderEditNavParam(RouterConstants.EDIT_MODE_CREATE));
@@ -1230,6 +1239,7 @@ export struct TodayDashboard {
           .backgroundImage($r('app.media.ticket_amber'))
           .backgroundImageSize({ width: '100%', height: '100%' })
           .rotate({ angle: 2 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
           .onClick(() => {
             this.pathStack.pushPathByName(RouterConstants.PAGE_DRAFT_LIST, '');
           })
@@ -1274,6 +1284,7 @@ export struct TodayDashboard {
           .height(44)
           .padding({ left: 4, right: 4 })
           .alignItems(VerticalAlign.Center)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
           .onClick(() => {
             this.pathStack.pushPathByName(RouterConstants.PAGE_DRAFT_LIST, '');
           })

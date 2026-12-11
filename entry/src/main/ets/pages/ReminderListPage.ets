@@ -8,6 +8,7 @@ import { Reminder } from '../model/Reminder';
 import { LocationTriggerMode, ReminderStatus, TriggerType } from '../model/ReminderEnums';
 import { getAppServices } from '../app/AppServiceRegistry';
 import { RefreshSignal } from '../common/RefreshSignal';
+import { hapticTap } from '../common/Haptics';
 import {
   hasLocation,
   isCompleted,
@@ -287,6 +288,7 @@ export struct ReminderListPage {
       this.showActionError(result.error === undefined ? '恢复失败' : result.error.message);
       return;
     }
+    hapticTap();
     RefreshSignal.bump();
     this.showActionError('已恢复提醒');
   }
@@ -317,6 +319,7 @@ export struct ReminderListPage {
       this.showActionError(result.error === undefined ? '标记完成失败' : result.error.message);
       return;
     }
+    hapticTap();
     RefreshSignal.bump();
   }
 
@@ -347,6 +350,7 @@ export struct ReminderListPage {
       this.showActionError(result.error === undefined ? '删除失败' : result.error.message);
       return;
     }
+    hapticTap();
     RefreshSignal.bump();
   }
 
@@ -442,6 +446,7 @@ export struct ReminderListPage {
         })
       }
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .width('100%')
       .height('100%')
       .backgroundColor(Theme.bg(this.uiMode))
@@ -686,6 +691,7 @@ export struct ReminderListPage {
     .width('100%')
     .alignItems(VerticalAlign.Top)
     .padding({ left: 4, right: 4, top: featured ? 12 : 10, bottom: 2 })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
     .onClick(() => {
       this.goDetail(item);
     })
@@ -789,6 +795,7 @@ export struct ReminderListPage {
       .textAlign(TextAlign.Center)
       .border({ width: 1, color: danger ? Theme.alert(this.uiMode) : Theme.rule(this.uiMode) })
       .borderRadius({ topLeft: 0, topRight: 7, bottomLeft: 0, bottomRight: 7 })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
       .onClick(() => {
         onTap();
       })
@@ -858,6 +865,7 @@ export struct ReminderListPage {
         .height(30)
         .padding({ left: 8, right: 8 })
         .textAlign(TextAlign.Center)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
         .onClick(() => {
           this.resumeReminder(item);
         })

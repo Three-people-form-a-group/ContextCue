@@ -321,6 +321,7 @@ export struct SceneManagePage {
           })
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
         .width('100%')
       }

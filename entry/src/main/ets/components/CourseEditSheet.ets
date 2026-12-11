@@ -423,6 +423,7 @@ export struct CourseEditSheet {
           .padding({ bottom: StyleConstants.SPACE_LG })
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
 
         Row() {

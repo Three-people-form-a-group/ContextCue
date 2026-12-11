@@ -308,6 +308,7 @@ export struct TimetableImportGuide {
           .padding({ top: 4, bottom: 12 })
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
         .width('100%')
 

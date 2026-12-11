@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { BUILD_MODE_NAME } from '../../../../build/default/generated/profile/default/BuildProfile';
 import { ensureNotificationEnabled } from '../common/NotificationPermission';
+import { hapticTap } from '../common/Haptics';
 import { NotifyPref } from '../common/NotifyPref';
 import { StyleConstants } from '../common/StyleConstants';
 import { UiMode } from '../common/UiMode';
@@ -752,6 +753,7 @@ export struct ReminderEditPage {
       return;
     }
     // 带 warning 时页面会停留；后续编辑按同一条提醒更新，避免重复创建
+    hapticTap();
     if (result.data !== undefined) {
       this.originalId = result.data.id;
       this.originalSource = result.data.source;
@@ -860,6 +862,7 @@ export struct ReminderEditPage {
           })
         }
         .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
         .width('100%')
         .padding({ left: 14, right: 14, top: 7, bottom: 12 })
@@ -1271,6 +1274,7 @@ export struct ReminderEditPage {
         bottomLeft: 0,
         bottomRight: 8
       })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.93 })
       .onClick(() => {
         if (this.typeSel === type) {
           return;
@@ -1858,6 +1862,7 @@ export struct ReminderEditPage {
           .height(StyleConstants.TOUCH_TARGET_MIN)
           .width('100%')
           .textAlign(TextAlign.Center)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
           .onClick(() => {
             this.saveDraftInPlace();
           })
@@ -1880,6 +1885,7 @@ export struct ReminderEditPage {
           right: StyleConstants.SPACE_LG
         })
         .backgroundColor($r('app.color.archive_ink'))
+        .clickEffect({ level: ClickEffectLevel.MIDDLE, scale: 0.97 })
         .onClick(() => {
           this.save();
         })
@@ -1902,6 +1908,7 @@ export struct ReminderEditPage {
           right: StyleConstants.SPACE_LG
         })
         .backgroundColor($r('app.color.archive_ink'))
+        .clickEffect({ level: ClickEffectLevel.MIDDLE, scale: 0.97 })
         .onClick(() => {
           this.pathStack.pop();
         })

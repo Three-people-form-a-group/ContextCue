@@ -10,6 +10,7 @@ import { notificationManager } from '@kit.NotificationKit';
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { Theme } from '../common/Theme';
+import { hapticTap } from '../common/Haptics';
 import { TodayDashboard } from '../components/TodayDashboard';
 import { ReminderListPage } from './ReminderListPage';
 import { SettingsPage } from './SettingsPage';
@@ -98,12 +99,49 @@ struct Index {
   }
 
   /**
-   * 暖纸色导航：与画布同色，像同一张档案纸的页脚。
-   * 选中 = 墨蓝绿文字 + 砖红小标记；未选中 = 次级灰文字。
+   * 暖纸色底部导航：文字单独立在各自格子里，下划线是一条共享的滑块，
+   * 切换 Tab 时从旧位置滑到新位置，而不是原地消失/出现。
    */
   @Builder
-  tabItem(index: number, label: string) {
-    Column({ space: 4 }) {
+  BottomNav() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Row() {
+        this.NavItem(0, '今日')
+        this.NavItem(1, '日程')
+        this.NavItem(2, '设置')
+      }
+      .width('100%')
+      .height(StyleConstants.TAB_BAR_HEIGHT)
+      // 三个 Tab 各自的顶边合成一条连续的暖灰细线，给导航一个轻边界
+      .border({
+        width: { top: StyleConstants.HAIRLINE_HEIGHT },
+        color: Theme.rule(this.uiMode)
+      })
+
+      Column() {
+        Column()
+          .width(18)
+          .height(3)
+          .borderRadius(2)
+          .backgroundColor(Theme.accent(this.uiMode))
+      }
+      .width('33.33%')
+      .height(StyleConstants.TAB_BAR_HEIGHT)
+      .justifyContent(FlexAlign.End)
+      .alignItems(HorizontalAlign.Center)
+      .padding({ bottom: 10 })
+      .translate({ x: `${this.currentTabIndex * 100}%` })
+      .animation({ duration: 240, curve: Curve.Friction })
+      // 滑块只负责显示，不抢三个文字格子的点击
+      .hitTestBehavior(HitTestMode.None)
+    }
+    .width('100%')
+    .height(StyleConstants.TAB_BAR_HEIGHT)
+  }
+
+  @Builder
+  NavItem(index: number, label: string) {
+    Column() {
       Text(label)
         .fontSize(this.currentTabIndex === index ? 16 : 14)
         .fontWeight(this.currentTabIndex === index ? 900 : FontWeight.Medium)
@@ -111,21 +149,18 @@ struct Index {
           ? Theme.text(this.uiMode)
           : Theme.sub(this.uiMode))
         .opacity(this.currentTabIndex === index ? 1 : 0.75)
-      Column()
-        .width(18)
-        .height(3)
-        .borderRadius(2)
-        .backgroundColor(this.currentTabIndex === index
-          ? Theme.accent(this.uiMode)
-          : Color.Transparent)
     }
     .justifyContent(FlexAlign.Center)
-    .width('100%')
+    .width('33.33%')
     .height(StyleConstants.TAB_BAR_HEIGHT)
-    // 三个 Tab 各自的顶边合成一条连续的暖灰细线，给导航一个轻边界
-    .border({
-      width: { top: StyleConstants.HAIRLINE_HEIGHT },
-      color: Theme.rule(this.uiMode)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+    .onClick(() => {
+      if (this.currentTabIndex === index) {
+        return;
+      }
+      hapticTap();
+      // 滑块的位移由 BottomNav 上的 .animation 负责，这里只切状态
+      this.currentTabIndex = index;
     })
   }
 
@@ -167,31 +202,41 @@ struct Index {
 
   build() {
     Navigation(this.pathStack) {
-      Tabs({ index: this.currentTabIndex, barPosition: BarPosition.End }) {
-        TabContent() {
-          TodayDashboard({ pathStack: this.pathStack })
-        }
-        .tabBar(this.tabItem(0, '今日'))
+      Column() {
+        Tabs({ index: this.currentTabIndex, barPosition: BarPosition.End }) {
+          TabContent() {
+            TodayDashboard({ pathStack: this.pathStack })
+          }
+          .tabBar(this.NavItem(0, '今日'))
 
-        TabContent() {
-          ReminderListPage({ pathStack: this.pathStack })
-        }
-        .tabBar(this.tabItem(1, '日程'))
+          TabContent() {
+            ReminderListPage({ pathStack: this.pathStack })
+          }
+          .tabBar(this.NavItem(1, '日程'))
 
-        TabContent() {
-          SettingsPage({ pathStack: this.pathStack, showBack: false })
+          TabContent() {
+            SettingsPage({ pathStack: this.pathStack, showBack: false })
+          }
+          .tabBar(this.NavItem(2, '设置'))
         }
-        .tabBar(this.tabItem(2, '设置'))
+        // 系统 TabBar 收成 0 高，只在下面画自己的滑块导航；Tabs 仍负责保留三个页面的状态
+        .barHeight(0)
+        .barMode(BarMode.Fixed)
+        // Tab 内容切换与底部滑块保持同一节奏
+        .animationDuration(220)
+        .animationCurve(Curve.Friction)
+        // 左右滑不再切 Tab：日程页的课表要用左右滑翻周/翻日，
+        // 而且斜向的竖向滚动会被 Tabs 误判成换页，直接跳到设置
+        .scrollable(false)
+        .barBackgroundColor(Theme.bg(this.uiMode))
+        .onChange((index: number) => {
+          this.currentTabIndex = index;
+        })
+        .width('100%')
+        .layoutWeight(1)
+
+        this.BottomNav()
       }
-      .barHeight(StyleConstants.TAB_BAR_HEIGHT)
-      .barMode(BarMode.Fixed)
-      // 左右滑不再切 Tab：日程页的课表要用左右滑翻周/翻日，
-      // 而且斜向的竖向滚动会被 Tabs 误判成换页，直接跳到设置
-      .scrollable(false)
-      .barBackgroundColor(Theme.bg(this.uiMode))
-      .onChange((index: number) => {
-        this.currentTabIndex = index;
-      })
       .width('100%')
       .height('100%')
     }

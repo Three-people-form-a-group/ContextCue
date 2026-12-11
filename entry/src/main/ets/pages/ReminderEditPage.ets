@@ -1650,7 +1650,7 @@ export struct ReminderEditPage {
       } else {
         ForEach(this.scenes, (scene: Scene) => {
           this.SceneRow(scene)
-        }, (scene: Scene) => scene.id)
+        }, (scene: Scene) => `${scene.id}-${scene.name}-${scene.radius}`)
       }
     }
     .width('100%')

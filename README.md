@@ -187,7 +187,7 @@ hvigorw assembleApp --mode project -p product=default -p buildMode=release --no-
 | `feature-location` | 定位、场景与地理围栏功能线（含待合入的围栏注册表跨进程锁加固提交） |
 | `feature-prediction` | 独立实验分支：AI 场景准备预测引擎原型（P1 数据层、P2 规则引擎、六道防打扰闸门与设置页入口，暂未合入上架主线） |
 | `feature-ai` | 早期 AI 解析与模型接入历史功能线（核心成果已合入 `develop`） |
-| `main` | 初始基线分支，待阶段稳定后从 `develop` 统一同步 |
+| `main` | 稳定发布主线：按阶段里程碑从 `develop` 同步，用于对外展示与稳定交付 |
 
 ### 2. 自动化测试基线
 - `entry/src/test/` 下包含 24 个测试模块，覆盖统一模型、状态机、文件仓储、触发协调、真实 AI 解析契约、**31 条真实中文评测语料**（`AIEvalCorpus.test.ets`）、离线规则解析（`RuleBasedParse.test.ets`，10 项）、课表解析与自愈排期、地理围栏及双进程扩展逻辑。

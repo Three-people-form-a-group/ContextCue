@@ -1,5 +1,4 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { util } from '@kit.ArkTS';
 
 /**
  * 便签涂鸦的笔迹存储。
@@ -30,19 +29,16 @@ export class DoodleStore {
   }
 
   /** 启动时把常用条目读进缓存（读不到就当没有） */
-  static load(context: Context, id: string): void {
+  static async load(context: Context, id: string): Promise<void> {
+    if (DoodleStore.cache.has(id)) {
+      return;
+    }
     try {
-      const path: string = DoodleStore.filePath(context, id);
-      if (!fs.accessSync(path)) {
-        return;
+      const text: string = await fs.readText(DoodleStore.filePath(context, id));
+      // 读取期间可能已经保存或清除了笔迹。
+      if (!DoodleStore.cache.has(id)) {
+        DoodleStore.cache.set(id, text);
       }
-      const file = fs.openSync(path, fs.OpenMode.READ_ONLY);
-      const stat = fs.statSync(path);
-      const buffer = new ArrayBuffer(stat.size);
-      fs.readSync(file.fd, buffer);
-      fs.closeSync(file);
-      const text: string = new util.TextDecoder().decodeToString(new Uint8Array(buffer));
-      DoodleStore.cache.set(id, text);
     } catch (err) {
       // 读失败按空笔迹处理
     }

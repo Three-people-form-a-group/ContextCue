@@ -77,6 +77,7 @@ export struct TodayDashboard {
   @State todayStartMs: number = 0;
   /** 用于超时样式的响应式时钟：每 10 秒推进一次，时间一到就重绘 */
   @State nowMs: number = Date.now();
+  private loadVersion: number = 0;
   private dayTimer: number = -1;
   private todayKey: string = '';
   @State viewMode: string = VIEW_ARCHIVE;
@@ -109,11 +110,11 @@ export struct TodayDashboard {
    * 今日只显示「今天」的提醒 + 没有时间的纯地点提醒。
    * 昨天及更早未完成的（逾期）归到日程页的逾期区，跨 0 点自动换日。
    */
-  private activeItems(): Reminder[] {
+  private activeItems(items: Reminder[] = this.items): Reminder[] {
     const start: number = this.todayStartMs;
     const end: number = start + 24 * 3600 * 1000;
     const out: Reminder[] = [];
-    const pending: Reminder[] = this.pendingItems();
+    const pending: Reminder[] = this.pendingItems(items);
     for (let i = 0; i < pending.length; i++) {
       const t: number | undefined = pending[i].triggerTime;
       if (start <= 0 || t === undefined || (t >= start && t < end)) {
@@ -124,11 +125,11 @@ export struct TodayDashboard {
   }
 
   /** 全部待办（ACTIVE + TRIGGERED），按真实时间升序；没有时间的排最后 */
-  private pendingItems(): Reminder[] {
+  private pendingItems(items: Reminder[]): Reminder[] {
     const timed: Reminder[] = [];
     const untimed: Reminder[] = [];
-    for (let i = 0; i < this.items.length; i++) {
-      const item: Reminder = this.items[i];
+    for (let i = 0; i < items.length; i++) {
+      const item: Reminder = items[i];
       if (!isPending(item)) {
         continue;
       }
@@ -173,15 +174,26 @@ export struct TodayDashboard {
 
   /** 提醒数据只从 ReminderService 读取，页面自己持有响应式副本 */
   private async loadItems(): Promise<void> {
+    const version: number = ++this.loadVersion;
     const result = await getAppServices().reminderService.findAll();
+    if (version !== this.loadVersion) {
+      return;
+    }
     if (result.success && result.data !== undefined) {
+      const active: Reminder[] = this.activeItems(result.data);
+      const context: Context = getContext(this);
+      const reads: Promise<void>[] = [];
+      for (let i = 0; i < active.length; i++) {
+        reads.push(DoodleStore.load(context, active[i].id));
+        NoteLayoutStore.load(context, active[i].id);
+      }
+      // 笔迹就绪后再展示可长按编辑的便签，避免旧请求覆盖新列表。
+      await Promise.all(reads);
+      if (version !== this.loadVersion) {
+        return;
+      }
       this.items = result.data;
       this.loadError = '';
-      const active: Reminder[] = this.activeItems();
-      for (let i = 0; i < active.length; i++) {
-        DoodleStore.load(getContext(this), active[i].id);
-        NoteLayoutStore.load(getContext(this), active[i].id);
-      }
     } else {
       this.loadError = result.error === undefined ? '读取提醒失败' : result.error.message;
     }
@@ -192,6 +204,7 @@ export struct TodayDashboard {
   }
 
   aboutToDisappear(): void {
+    this.loadVersion++;
     if (this.dayTimer >= 0) {
       clearInterval(this.dayTimer);
       this.dayTimer = -1;

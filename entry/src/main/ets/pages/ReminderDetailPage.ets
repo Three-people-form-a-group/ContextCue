@@ -66,6 +66,7 @@ export struct ReminderDetailPage {
   @State showPaperPicker: boolean = false;
   @State paper: string = PaperStyle.LARGE_WARM;
   @State textHidden: boolean = false;
+  @State doodleReady: boolean = false;
   @State showDoodle: boolean = false;
   /** 今日页第一条是大字号排版；这里跟着用同样的字号，预览才对得上。 */
   @State featured: boolean = false;
@@ -80,7 +81,10 @@ export struct ReminderDetailPage {
       }
     }
     this.paper = PaperStore.paperOf(this.card.id);
-    DoodleStore.load(getContext(this), this.card.id);
+    this.doodleReady = false;
+    DoodleStore.load(getContext(this), this.card.id).then(() => {
+      this.doodleReady = true;
+    });
     NoteLayoutStore.load(getContext(this), this.card.id);
     this.textHidden = PaperStore.isTextHidden(this.card.id);
     this.refreshFromStore();
@@ -447,7 +451,7 @@ export struct ReminderDetailPage {
             .fontColor(Theme.sub(this.uiMode))
             .letterSpacing(1)
             .width(52)
-          Text(DoodleStore.get(this.card.id) === '' ? '还没有笔迹' : '已有笔迹')
+          Text(this.doodleReady ? (DoodleStore.get(this.card.id) === '' ? '还没有笔迹' : '已有笔迹') : '加载中…')
             .fontSize(StyleConstants.FONT_BODY)
             .fontColor(Theme.text(this.uiMode))
             .layoutWeight(1)
@@ -458,6 +462,7 @@ export struct ReminderDetailPage {
         .width('100%')
         .padding({ top: StyleConstants.SPACE_SM, bottom: StyleConstants.SPACE_SM })
         .alignItems(VerticalAlign.Center)
+        .enabled(this.doodleReady)
         .onClick(() => {
           this.showDoodle = true;
         })
